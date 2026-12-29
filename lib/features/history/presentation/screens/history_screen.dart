@@ -421,7 +421,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     switch (type) {
       case 'running': return Icons.directions_run;
       case 'hiking': return Icons.terrain;
-      case 'trekking': return Icons.landscape;
       default: return Icons.directions_walk;
     }
   }
@@ -430,7 +429,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     switch (type) {
       case 'running': return const Color(0xFFD4A84B);
       case 'hiking': return const Color(0xFF8B9A6B);
-      case 'trekking': return const Color(0xFFA67C52);
       default: return const Color(0xFF6B6B65);
     }
   }

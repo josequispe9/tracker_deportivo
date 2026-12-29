@@ -38,7 +38,6 @@ class ActivityCollection {
 enum ActivityTypeDb {
   running,
   hiking,
-  trekking,
 }
 
 enum ActivityStatusDb {

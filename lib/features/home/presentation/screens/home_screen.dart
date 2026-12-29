@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tracker_deportivo/features/activity/presentation/screens/recording_screen.dart';
 import 'package:tracker_deportivo/features/history/presentation/screens/history_screen.dart';
 
-enum ActivityType { running, hiking, trekking }
+enum ActivityType { running, hiking }
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -107,15 +107,6 @@ class HomeScreen extends ConsumerWidget {
                       title: 'HIKING',
                       subtitle: 'Montana / elevacion media',
                       onTap: () => _startActivity(context, 'hiking'),
-                    ),
-                    const SizedBox(height: 12),
-                    _ActivityTypeCard(
-                      type: ActivityType.trekking,
-                      icon: Icons.landscape,
-                      color: const Color(0xFFA67C52),
-                      title: 'TREKKING',
-                      subtitle: 'Expediciones / larga duracion',
-                      onTap: () => _startActivity(context, 'trekking'),
                     ),
                   ],
                 ),

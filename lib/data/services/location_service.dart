@@ -116,7 +116,6 @@ class LocationService {
         distanceFilter = 5;
         break;
       case 'hiking':
-      case 'trekking':
         distanceFilter = 10;
         break;
       default:

@@ -8,7 +8,6 @@ part 'activity.g.dart';
 enum ActivityType {
   running,
   hiking,
-  trekking,
 }
 
 enum ActivityStatus {

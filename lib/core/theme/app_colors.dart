@@ -16,7 +16,6 @@ class AppColors {
   // Activity type colors
   static const Color running = Color(0xFFFF6B35);
   static const Color hiking = Color(0xFF4CAF50);
-  static const Color trekking = Color(0xFF795548);
 
   // Status colors
   static const Color success = Color(0xFF4CAF50);
