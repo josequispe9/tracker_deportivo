@@ -5,6 +5,13 @@
 echo "=== Tracker Deportivo - 3D Video Service Local ==="
 echo ""
 
+# Check MAPBOX_TOKEN
+if [ -z "$MAPBOX_TOKEN" ]; then
+    echo "Error: MAPBOX_TOKEN not set"
+    echo "Run: export MAPBOX_TOKEN=your_token"
+    exit 1
+fi
+
 # Check dependencies
 if ! command -v node &> /dev/null; then
     echo "Error: Node.js not installed"
@@ -28,9 +35,9 @@ if [ ! -d "node_modules" ]; then
     npm install
 fi
 
-# Start server
+# Start server with MAPBOX_TOKEN
 echo "Starting 3D video server on port 3001..."
-node server.js &
+MAPBOX_TOKEN="$MAPBOX_TOKEN" node server.js &
 SERVER_PID=$!
 
 sleep 2

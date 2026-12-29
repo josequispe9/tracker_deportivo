@@ -163,7 +163,7 @@ function generateMapHTML(trackPoints, centerLat, centerLon, lineColor, mapboxTok
 
     const map = new mapboxgl.Map({
       container: 'map',
-      style: 'mapbox://styles/mapbox/dark-v11',
+      style: 'mapbox://styles/mapbox/outdoors-v12',
       center: [${centerLon}, ${centerLat}],
       zoom: 15,
       pitch: 60,
