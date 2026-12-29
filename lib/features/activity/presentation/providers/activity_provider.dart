@@ -312,7 +312,7 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
     state = ActivityState();
   }
 
-  Future<bool> saveActivity() async {
+  Future<bool> saveActivity({String? title, String? description}) async {
     if (state.trackPoints.isEmpty) return false;
 
     try {
@@ -324,6 +324,8 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
       final activity = ActivityRecord(
         id: const Uuid().v4(),
         type: state.activityType,
+        title: title,
+        description: description,
         startTime: state.trackPoints.first.timestamp,
         endTime: state.trackPoints.last.timestamp,
         durationSeconds: state.duration.inSeconds,

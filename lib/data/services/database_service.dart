@@ -5,6 +5,8 @@ import 'package:tracker_deportivo/data/services/location_service.dart';
 class ActivityRecord {
   final String id;
   final String type;
+  final String? title;
+  final String? description;
   final DateTime startTime;
   final DateTime endTime;
   final int durationSeconds;
@@ -17,6 +19,8 @@ class ActivityRecord {
   ActivityRecord({
     required this.id,
     required this.type,
+    this.title,
+    this.description,
     required this.startTime,
     required this.endTime,
     required this.durationSeconds,
@@ -27,9 +31,26 @@ class ActivityRecord {
     required this.pointsCount,
   });
 
+  ActivityRecord copyWith({String? title, String? description}) => ActivityRecord(
+    id: id,
+    type: type,
+    title: title ?? this.title,
+    description: description ?? this.description,
+    startTime: startTime,
+    endTime: endTime,
+    durationSeconds: durationSeconds,
+    distanceMeters: distanceMeters,
+    avgSpeed: avgSpeed,
+    maxAltitude: maxAltitude,
+    minAltitude: minAltitude,
+    pointsCount: pointsCount,
+  );
+
   Map<String, dynamic> toMap() => {
     'id': id,
     'type': type,
+    'title': title,
+    'description': description,
     'start_time': startTime.toIso8601String(),
     'end_time': endTime.toIso8601String(),
     'duration_seconds': durationSeconds,
@@ -43,6 +64,8 @@ class ActivityRecord {
   factory ActivityRecord.fromMap(Map<String, dynamic> map) => ActivityRecord(
     id: map['id'],
     type: map['type'],
+    title: map['title'],
+    description: map['description'],
     startTime: DateTime.parse(map['start_time']),
     endTime: DateTime.parse(map['end_time']),
     durationSeconds: map['duration_seconds'],
@@ -101,12 +124,14 @@ class DatabaseService {
     final path = join(await getDatabasesPath(), 'tracker_deportivo.db');
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE activities (
             id TEXT PRIMARY KEY,
             type TEXT NOT NULL,
+            title TEXT,
+            description TEXT,
             start_time TEXT NOT NULL,
             end_time TEXT NOT NULL,
             duration_seconds INTEGER NOT NULL,
@@ -156,6 +181,10 @@ class DatabaseService {
               FOREIGN KEY (activity_id) REFERENCES activities (id)
             )
           ''');
+        }
+        if (oldVersion < 3) {
+          await db.execute('ALTER TABLE activities ADD COLUMN title TEXT');
+          await db.execute('ALTER TABLE activities ADD COLUMN description TEXT');
         }
       },
     );

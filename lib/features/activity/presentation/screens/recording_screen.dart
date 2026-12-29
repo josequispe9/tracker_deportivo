@@ -391,77 +391,113 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
   void _showSummary(BuildContext context) {
     final activity = ref.read(activityProvider);
     final trackPointsCopy = List<TrackPoint>.from(activity.trackPoints);
+    final titleController = TextEditingController();
+    final descriptionController = TextEditingController();
 
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF1C1C1A),
       isScrollControlled: true,
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.all(24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.check_circle, color: Color(0xFF8B9A6B), size: 48),
-          const SizedBox(height: 16),
-          const Text('COMPLETADO', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white60, letterSpacing: 2)),
-          const SizedBox(height: 20),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-            _buildSummaryStat('DIST', '${activity.formattedDistance} km'),
-            _buildSummaryStat('TIME', activity.formattedDuration),
-            _buildSummaryStat('PACE', '${activity.formattedPace} /km'),
-          ]),
-          const SizedBox(height: 24),
-          Row(children: [
-            Expanded(
-              child: ElevatedButton(
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.check_circle, color: Color(0xFF8B9A6B), size: 48),
+            const SizedBox(height: 16),
+            const Text('COMPLETADO', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white60, letterSpacing: 2)),
+            const SizedBox(height: 20),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+              _buildSummaryStat('DIST', '${activity.formattedDistance} km'),
+              _buildSummaryStat('TIME', activity.formattedDuration),
+              _buildSummaryStat('PACE', '${activity.formattedPace} /km'),
+            ]),
+            const SizedBox(height: 20),
+            TextField(
+              controller: titleController,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: 'Título (opcional)',
+                hintStyle: const TextStyle(color: Colors.white38),
+                filled: true,
+                fillColor: Colors.white.withOpacity(0.1),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: descriptionController,
+              style: const TextStyle(color: Colors.white),
+              maxLines: 2,
+              decoration: InputDecoration(
+                hintText: 'Descripción (opcional)',
+                hintStyle: const TextStyle(color: Colors.white38),
+                filled: true,
+                fillColor: Colors.white.withOpacity(0.1),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Row(children: [
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    final title = titleController.text.trim().isEmpty ? null : titleController.text.trim();
+                    final description = descriptionController.text.trim().isEmpty ? null : descriptionController.text.trim();
+                    final saved = await ref.read(activityProvider.notifier).saveActivity(title: title, description: description);
+                    if (saved && ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Guardado'), backgroundColor: Color(0xFF8B9A6B)));
+                    }
+                    await ref.read(activityProvider.notifier).resetActivity();
+                    if (ctx.mounted) { Navigator.of(ctx).pop(); Navigator.of(context).pop(); }
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF8B9A6B),
+                    minimumSize: const Size(0, 48),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  ),
+                  child: const Text('GUARDAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              ElevatedButton(
                 onPressed: () async {
-                  final saved = await ref.read(activityProvider.notifier).saveActivity();
-                  if (saved && ctx.mounted) {
-                    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Guardado'), backgroundColor: Color(0xFF8B9A6B)));
-                  }
+                  final title = titleController.text.trim().isEmpty ? null : titleController.text.trim();
+                  final description = descriptionController.text.trim().isEmpty ? null : descriptionController.text.trim();
+                  final saved = await ref.read(activityProvider.notifier).saveActivity(title: title, description: description);
+                  if (!saved) return;
+
+                  final db = ref.read(databaseServiceProvider);
+                  final activities = await db.getActivities();
+                  if (activities.isEmpty) return;
+
+                  final savedActivity = activities.first;
                   await ref.read(activityProvider.notifier).resetActivity();
-                  if (ctx.mounted) { Navigator.of(ctx).pop(); Navigator.of(context).pop(); }
+
+                  if (ctx.mounted) {
+                    Navigator.of(ctx).pop();
+                    Navigator.of(context).pushReplacement(
+                      MaterialPageRoute(builder: (_) => ShareSummaryScreen(
+                        activity: savedActivity,
+                        trackPoints: trackPointsCopy,
+                      )),
+                    );
+                  }
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF8B9A6B),
-                  minimumSize: const Size(0, 48),
+                  backgroundColor: const Color(0xFFD4A84B),
+                  minimumSize: const Size(56, 48),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                  padding: EdgeInsets.zero,
                 ),
-                child: const Text('GUARDAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600)),
+                child: const Icon(Icons.share, color: Colors.black),
               ),
-            ),
-            const SizedBox(width: 12),
-            ElevatedButton(
-              onPressed: () async {
-                final saved = await ref.read(activityProvider.notifier).saveActivity();
-                if (!saved) return;
-
-                final db = ref.read(databaseServiceProvider);
-                final activities = await db.getActivities();
-                if (activities.isEmpty) return;
-
-                final savedActivity = activities.first;
-                await ref.read(activityProvider.notifier).resetActivity();
-
-                if (ctx.mounted) {
-                  Navigator.of(ctx).pop();
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(builder: (_) => ShareSummaryScreen(
-                      activity: savedActivity,
-                      trackPoints: trackPointsCopy,
-                    )),
-                  );
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD4A84B),
-                minimumSize: const Size(56, 48),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                padding: EdgeInsets.zero,
-              ),
-              child: const Icon(Icons.share, color: Colors.black),
-            ),
+            ]),
+            const SizedBox(height: 32),
           ]),
-          const SizedBox(height: 32),
-        ]),
+        ),
       ),
     );
   }

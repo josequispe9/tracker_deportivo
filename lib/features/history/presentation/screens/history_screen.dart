@@ -240,10 +240,27 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(activity.type.toUpperCase(), style: const TextStyle(color: Color(0xFFE8E4DB), fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 1)),
+                        Expanded(
+                          child: Text(
+                            activity.title ?? activity.type.toUpperCase(),
+                            style: const TextStyle(color: Color(0xFFE8E4DB), fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 1),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
                         Text(_formatDate(activity.startTime), style: const TextStyle(color: Color(0xFF6B6B65), fontSize: 10, fontFamily: 'monospace')),
                       ],
                     ),
+                    if (activity.description != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        activity.description!,
+                        style: const TextStyle(color: Color(0xFF6B6B65), fontSize: 11),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Row(
                       children: [
