@@ -81,6 +81,25 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     ));
   }
 
+  Future<void> _centerOnCurrentPosition() async {
+    setState(() => _followUser = true);
+
+    final locationService = ref.read(locationServiceProvider);
+    final position = await locationService.getCurrentPosition();
+
+    if (position != null && _mapboxMap != null) {
+      await _mapboxMap!.flyTo(
+        CameraOptions(
+          center: Point(coordinates: Position(position.longitude, position.latitude)),
+          zoom: 16.0,
+          pitch: _is3DEnabled ? 60.0 : 0.0,
+          bearing: position.heading,
+        ),
+        MapAnimationOptions(duration: 500),
+      );
+    }
+  }
+
   void _updateTrackOnMap(List<TrackPoint> points) async {
     if (_mapboxMap == null || _polylineManager == null) return;
 
@@ -216,10 +235,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
             child: Column(children: [
               _buildMapButton(_is3DEnabled ? Icons.view_in_ar : Icons.map, _toggle3D, highlight: _is3DEnabled),
               const SizedBox(height: 8),
-              if (!_followUser) _buildMapButton(Icons.my_location, () {
-                setState(() => _followUser = true);
-                _updateTrackOnMap(activity.trackPoints);
-              }, highlight: true),
+              _buildMapButton(Icons.my_location, () => _centerOnCurrentPosition(), highlight: _followUser),
             ]),
           ),
 
