@@ -22,6 +22,7 @@ dependencies:
 
   # Location & GPS
   geolocator: ^13.0.0
+  flutter_background_geolocation: ^4.17.3
 
   # Local Database (SQLite)
   sqflite: ^2.4.0

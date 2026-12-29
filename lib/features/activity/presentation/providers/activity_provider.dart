@@ -7,6 +7,24 @@ import 'package:uuid/uuid.dart';
 
 enum ActivityStatus { idle, recording, paused, completed }
 
+class Split {
+  final int kmNumber;
+  final Duration time;
+  final double? elevationChange;
+
+  Split({
+    required this.kmNumber,
+    required this.time,
+    this.elevationChange,
+  });
+
+  String get formattedPace {
+    final mins = time.inMinutes;
+    final secs = time.inSeconds.remainder(60);
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
+}
+
 class ActivityState {
   final ActivityStatus status;
   final String activityType;
@@ -17,6 +35,8 @@ class ActivityState {
   final double? currentAltitude;
   final double? accuracy;
   final String? errorMessage;
+  final List<Split> splits;
+  final double lastSplitDistance;
 
   ActivityState({
     this.status = ActivityStatus.idle,
@@ -28,6 +48,8 @@ class ActivityState {
     this.currentAltitude,
     this.accuracy,
     this.errorMessage,
+    this.splits = const [],
+    this.lastSplitDistance = 0,
   });
 
   ActivityState copyWith({
@@ -40,6 +62,8 @@ class ActivityState {
     double? currentAltitude,
     double? accuracy,
     String? errorMessage,
+    List<Split>? splits,
+    double? lastSplitDistance,
   }) {
     return ActivityState(
       status: status ?? this.status,
@@ -51,8 +75,14 @@ class ActivityState {
       currentAltitude: currentAltitude ?? this.currentAltitude,
       accuracy: accuracy ?? this.accuracy,
       errorMessage: errorMessage,
+      splits: splits ?? this.splits,
+      lastSplitDistance: lastSplitDistance ?? this.lastSplitDistance,
     );
   }
+
+  int get currentKm => (distanceMeters / 1000).floor();
+
+  double get currentKmProgress => (distanceMeters % 1000) / 1000;
 
   double get distanceKm => distanceMeters / 1000;
 
@@ -108,6 +138,8 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
         duration: Duration.zero,
         distanceMeters: 0,
         errorMessage: null,
+        splits: [],
+        lastSplitDistance: 0,
       );
 
       await _locationService.startTracking(activityType: type);
@@ -119,12 +151,36 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
           final newPoints = [...state.trackPoints, point];
           final newDistance = _calculateTotalDistance(newPoints);
 
+          // Check for new km split
+          final previousKm = (state.distanceMeters / 1000).floor();
+          final currentKm = (newDistance / 1000).floor();
+
+          List<Split> newSplits = [...state.splits];
+          double newLastSplitDistance = state.lastSplitDistance;
+
+          if (currentKm > previousKm && currentKm > 0) {
+            // New km completed!
+            final splitTime = state.duration;
+            final previousSplitTime = newSplits.isNotEmpty
+                ? newSplits.map((s) => s.time).reduce((a, b) => a + b)
+                : Duration.zero;
+            final thisKmTime = splitTime - previousSplitTime;
+
+            newSplits.add(Split(
+              kmNumber: currentKm,
+              time: thisKmTime,
+            ));
+            newLastSplitDistance = currentKm * 1000.0;
+          }
+
           state = state.copyWith(
             trackPoints: newPoints,
             distanceMeters: newDistance,
             currentSpeed: point.speed,
             currentAltitude: point.altitude,
             accuracy: point.accuracy,
+            splits: newSplits,
+            lastSplitDistance: newLastSplitDistance,
           );
         },
         onError: (error) {
@@ -146,11 +202,11 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
     }
   }
 
-  void pauseActivity() {
+  Future<void> pauseActivity() async {
     if (state.status != ActivityStatus.recording) return;
 
     _pauseStartTime = DateTime.now();
-    _locationService.stopTracking();
+    await _locationService.stopTracking();
     state = state.copyWith(status: ActivityStatus.paused);
   }
 
@@ -182,15 +238,15 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
     state = state.copyWith(status: ActivityStatus.recording);
   }
 
-  void stopActivity() {
-    _locationService.stopTracking();
+  Future<void> stopActivity() async {
+    await _locationService.stopTracking();
     _trackSubscription?.cancel();
     _durationTimer?.cancel();
     state = state.copyWith(status: ActivityStatus.completed);
   }
 
-  void resetActivity() {
-    _locationService.stopTracking();
+  Future<void> resetActivity() async {
+    await _locationService.stopTracking();
     _trackSubscription?.cancel();
     _durationTimer?.cancel();
     _startTime = null;
@@ -221,7 +277,12 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
         pointsCount: state.trackPoints.length,
       );
 
-      await _databaseService.saveActivity(activity, state.trackPoints);
+      final splits = state.splits.map((s) => SplitRecord(
+        kmNumber: s.kmNumber,
+        timeSeconds: s.time.inSeconds,
+      )).toList();
+
+      await _databaseService.saveActivity(activity, state.trackPoints, splits: splits);
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Error guardando: $e');

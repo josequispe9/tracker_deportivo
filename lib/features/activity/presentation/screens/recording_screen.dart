@@ -338,6 +338,64 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       ],
                     ),
                   ),
+                  // Splits section
+                  if (activity.splits.isNotEmpty || activity.currentKm > 0) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2A2A26),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFF3D3D36)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text('SPLITS', style: TextStyle(fontSize: 10, color: Color(0xFF6B6B65), letterSpacing: 1)),
+                              Text('KM ${activity.currentKm + 1}', style: const TextStyle(fontSize: 10, color: Color(0xFFD4A84B), fontFamily: 'monospace')),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          // Current km progress bar
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              value: activity.currentKmProgress,
+                              backgroundColor: const Color(0xFF3D3D36),
+                              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFD4A84B)),
+                              minHeight: 4,
+                            ),
+                          ),
+                          if (activity.splits.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: activity.splits.map((split) => Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1C1C1A),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: const Color(0xFF3D3D36)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text('${split.kmNumber}', style: const TextStyle(fontSize: 10, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+                                    const SizedBox(width: 4),
+                                    Text(split.formattedPace, style: const TextStyle(fontSize: 12, color: Color(0xFFE8E4DB), fontFamily: 'monospace', fontWeight: FontWeight.w600)),
+                                  ],
+                                ),
+                              )).toList(),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -354,11 +412,11 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       icon: isPaused ? Icons.play_arrow : Icons.pause,
                       size: 56,
                       color: const Color(0xFFD4A84B),
-                      onPressed: () {
+                      onPressed: () async {
                         if (isPaused) {
-                          ref.read(activityProvider.notifier).resumeActivity();
+                          await ref.read(activityProvider.notifier).resumeActivity();
                         } else {
-                          ref.read(activityProvider.notifier).pauseActivity();
+                          await ref.read(activityProvider.notifier).pauseActivity();
                         }
                       },
                     ),
@@ -368,12 +426,12 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                     icon: (isRecording || isPaused) ? Icons.stop : Icons.play_arrow,
                     size: 80,
                     color: (isRecording || isPaused) ? const Color(0xFFC9463D) : const Color(0xFF8B9A6B),
-                    onPressed: () {
+                    onPressed: () async {
                       if (isRecording || isPaused) {
-                        ref.read(activityProvider.notifier).stopActivity();
+                        await ref.read(activityProvider.notifier).stopActivity();
                         _showSummary(context);
                       } else {
-                        ref.read(activityProvider.notifier).startActivity(widget.activityType);
+                        await ref.read(activityProvider.notifier).startActivity(widget.activityType);
                       }
                     },
                   ),
@@ -473,7 +531,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
         content: const Text('Se perderan los datos registrados.', style: TextStyle(color: Color(0xFF6B6B65))),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Continuar', style: TextStyle(color: Color(0xFF8B9A6B)))),
-          TextButton(onPressed: () { ref.read(activityProvider.notifier).resetActivity(); Navigator.of(context).pop(); Navigator.of(context).pop(); }, child: const Text('Descartar', style: TextStyle(color: Color(0xFFC9463D)))),
+          TextButton(onPressed: () async { await ref.read(activityProvider.notifier).resetActivity(); Navigator.of(context).pop(); Navigator.of(context).pop(); }, child: const Text('Descartar', style: TextStyle(color: Color(0xFFC9463D)))),
         ],
       ),
     );
@@ -506,7 +564,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                     const SnackBar(content: Text('Actividad guardada'), backgroundColor: Color(0xFF8B9A6B)),
                   );
                 }
-                ref.read(activityProvider.notifier).resetActivity();
+                await ref.read(activityProvider.notifier).resetActivity();
                 if (context.mounted) {
                   Navigator.of(context).pop();
                   Navigator.of(context).pop();

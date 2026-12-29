@@ -75,6 +75,19 @@ class ActivityRecord {
   }
 }
 
+class SplitRecord {
+  final int kmNumber;
+  final int timeSeconds;
+
+  SplitRecord({required this.kmNumber, required this.timeSeconds});
+
+  String get formattedPace {
+    final mins = timeSeconds ~/ 60;
+    final secs = timeSeconds % 60;
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
+}
+
 class DatabaseService {
   static Database? _database;
 
@@ -88,7 +101,7 @@ class DatabaseService {
     final path = join(await getDatabasesPath(), 'tracker_deportivo.db');
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE activities (
@@ -121,11 +134,34 @@ class DatabaseService {
             FOREIGN KEY (activity_id) REFERENCES activities (id)
           )
         ''');
+
+        await db.execute('''
+          CREATE TABLE splits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            activity_id TEXT NOT NULL,
+            km_number INTEGER NOT NULL,
+            time_seconds INTEGER NOT NULL,
+            FOREIGN KEY (activity_id) REFERENCES activities (id)
+          )
+        ''');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS splits (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              activity_id TEXT NOT NULL,
+              km_number INTEGER NOT NULL,
+              time_seconds INTEGER NOT NULL,
+              FOREIGN KEY (activity_id) REFERENCES activities (id)
+            )
+          ''');
+        }
       },
     );
   }
 
-  Future<void> saveActivity(ActivityRecord activity, List<TrackPoint> points) async {
+  Future<void> saveActivity(ActivityRecord activity, List<TrackPoint> points, {List<SplitRecord>? splits}) async {
     final db = await database;
 
     await db.insert('activities', activity.toMap());
@@ -143,6 +179,16 @@ class DatabaseService {
         'timestamp': point.timestamp.toIso8601String(),
         'sequence': point.sequence,
       });
+    }
+
+    if (splits != null) {
+      for (final split in splits) {
+        await db.insert('splits', {
+          'activity_id': activity.id,
+          'km_number': split.kmNumber,
+          'time_seconds': split.timeSeconds,
+        });
+      }
     }
   }
 
@@ -173,8 +219,23 @@ class DatabaseService {
     )).toList();
   }
 
+  Future<List<SplitRecord>> getSplits(String activityId) async {
+    final db = await database;
+    final maps = await db.query(
+      'splits',
+      where: 'activity_id = ?',
+      whereArgs: [activityId],
+      orderBy: 'km_number ASC',
+    );
+    return maps.map((map) => SplitRecord(
+      kmNumber: map['km_number'] as int,
+      timeSeconds: map['time_seconds'] as int,
+    )).toList();
+  }
+
   Future<void> deleteActivity(String id) async {
     final db = await database;
+    await db.delete('splits', where: 'activity_id = ?', whereArgs: [id]);
     await db.delete('track_points', where: 'activity_id = ?', whereArgs: [id]);
     await db.delete('activities', where: 'id = ?', whereArgs: [id]);
   }

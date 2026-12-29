@@ -18,19 +18,22 @@ class ActivityDetailScreen extends ConsumerStatefulWidget {
 
 class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
   List<TrackPoint> _trackPoints = [];
+  List<SplitRecord> _splits = [];
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _loadTrackPoints();
+    _loadData();
   }
 
-  Future<void> _loadTrackPoints() async {
+  Future<void> _loadData() async {
     final db = ref.read(databaseServiceProvider);
     final points = await db.getTrackPoints(widget.activity.id);
+    final splits = await db.getSplits(widget.activity.id);
     setState(() {
       _trackPoints = points;
+      _splits = splits;
       _loading = false;
     });
   }
@@ -198,6 +201,37 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                           _buildMiniStat('DESNIVEL', '${(activity.maxAltitude! - activity.minAltitude!).toStringAsFixed(0)}m'),
                       ],
                     ),
+                    // Splits
+                    if (_splits.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      const Divider(color: Color(0xFF3D3D36), height: 1),
+                      const SizedBox(height: 12),
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('SPLITS', style: TextStyle(fontSize: 10, color: Color(0xFF6B6B65), letterSpacing: 1)),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: _splits.map((split) => Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2A2A26),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: const Color(0xFF3D3D36)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('KM ${split.kmNumber}', style: const TextStyle(fontSize: 10, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+                              const SizedBox(width: 6),
+                              Text(split.formattedPace, style: const TextStyle(fontSize: 14, color: Color(0xFFD4A84B), fontFamily: 'monospace', fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        )).toList(),
+                      ),
+                    ],
                   ],
                 ),
               ),
