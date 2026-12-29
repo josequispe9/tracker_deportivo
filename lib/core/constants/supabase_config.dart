@@ -1,19 +1,10 @@
+import 'package:tracker_deportivo/core/constants/secrets.dart';
+
 class SupabaseConfig {
-  // These values should be set via --dart-define during build
-  // flutter run --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...
-  static const String url = String.fromEnvironment(
-    'SUPABASE_URL',
-    defaultValue: 'https://your-project.supabase.co',
-  );
-  static const String anonKey = String.fromEnvironment(
-    'SUPABASE_ANON_KEY',
-    defaultValue: '',
-  );
+  static const String url = Secrets.supabaseUrl;
+  static const String anonKey = Secrets.supabaseAnonKey;
 }
 
 class MapboxConfig {
-  static const String publicToken = String.fromEnvironment(
-    'MAPBOX_PUBLIC_TOKEN',
-    defaultValue: '',
-  );
+  static const String publicToken = Secrets.mapboxPublicToken;
 }
