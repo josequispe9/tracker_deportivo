@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -355,8 +356,8 @@ class ElevationPainter extends CustomPainter {
     final range = maxAlt - minAlt;
     if (range < 1) return;
 
-    final path = Path();
-    final fillPath = Path();
+    final path = ui.Path();
+    final fillPath = ui.Path();
 
     for (int i = 0; i < altitudes.length; i++) {
       final x = (i / (altitudes.length - 1)) * size.width;

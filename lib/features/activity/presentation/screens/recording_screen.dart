@@ -21,14 +21,27 @@ class RecordingScreen extends ConsumerStatefulWidget {
 class _RecordingScreenState extends ConsumerState<RecordingScreen> {
   final MapController _mapController = MapController();
   bool _followUser = true;
-  String _mapStyle = 'outdoors-v12'; // Mapbox style
+  String _mapStyle = 'outdoors-v12';
+  bool _nightMode = false;
 
   @override
   void initState() {
     super.initState();
+    _checkNightMode();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(activityProvider.notifier).startActivity(widget.activityType);
     });
+  }
+
+  void _checkNightMode() {
+    final hour = DateTime.now().hour;
+    final isNight = hour < 6 || hour >= 20;
+    if (isNight && _mapStyle == 'outdoors-v12') {
+      setState(() {
+        _nightMode = true;
+        _mapStyle = 'dark-v11';
+      });
+    }
   }
 
   void _centerOnTrack(List<TrackPoint> points) {
@@ -45,6 +58,8 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     setState(() {
       if (_mapStyle == 'outdoors-v12') {
         _mapStyle = 'satellite-streets-v12';
+      } else if (_mapStyle == 'satellite-streets-v12') {
+        _mapStyle = 'dark-v11';
       } else {
         _mapStyle = 'outdoors-v12';
       }
@@ -396,9 +411,53 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                       ),
                     ),
                   ],
+                  // Predictions
+                  if (activity.distanceMeters > 500) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2A2A26),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFF3D3D36)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('PREDICCION', style: TextStyle(fontSize: 10, color: Color(0xFF6B6B65), letterSpacing: 1)),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _buildPrediction('5K', activity.predicted5K),
+                              _buildPrediction('10K', activity.predicted10K),
+                              _buildPrediction('21K', activity.predictedHalfMarathon),
+                              _buildPrediction('42K', activity.predictedMarathon),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
+
+            // Auto-pause indicator
+            if (activity.isAutoPaused)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                color: const Color(0xFFD4A84B).withOpacity(0.2),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.pause_circle, color: Color(0xFFD4A84B), size: 16),
+                    SizedBox(width: 8),
+                    Text('AUTO-PAUSA', style: TextStyle(color: Color(0xFFD4A84B), fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 1)),
+                  ],
+                ),
+              ),
 
             // Control buttons
             Container(
@@ -505,6 +564,16 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
         Text(label, style: const TextStyle(fontSize: 9, color: Color(0xFF6B6B65), fontFamily: 'monospace', letterSpacing: 1)),
         const SizedBox(height: 2),
         Text('$value${unit.isNotEmpty ? ' $unit' : ''}', style: const TextStyle(fontSize: 14, color: Color(0xFFE8E4DB), fontFamily: 'monospace', fontWeight: FontWeight.w600)),
+      ],
+    );
+  }
+
+  Widget _buildPrediction(String distance, String time) {
+    return Column(
+      children: [
+        Text(distance, style: const TextStyle(fontSize: 10, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+        const SizedBox(height: 2),
+        Text(time, style: const TextStyle(fontSize: 14, color: Color(0xFFD4A84B), fontFamily: 'monospace', fontWeight: FontWeight.w600)),
       ],
     );
   }

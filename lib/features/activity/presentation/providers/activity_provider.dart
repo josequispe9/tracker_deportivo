@@ -37,6 +37,8 @@ class ActivityState {
   final String? errorMessage;
   final List<Split> splits;
   final double lastSplitDistance;
+  final bool isAutoPaused;
+  final bool autoPauseEnabled;
 
   ActivityState({
     this.status = ActivityStatus.idle,
@@ -50,7 +52,34 @@ class ActivityState {
     this.errorMessage,
     this.splits = const [],
     this.lastSplitDistance = 0,
+    this.isAutoPaused = false,
+    this.autoPauseEnabled = true,
   });
+
+  // Pace actual en min/km
+  double? get paceMinPerKm {
+    if (distanceMeters < 10 || duration.inSeconds < 1) return null;
+    return (duration.inMinutes) / (distanceMeters / 1000);
+  }
+
+  // Predicciones de tiempo basadas en pace actual
+  String get predicted5K => _predictTime(5000);
+  String get predicted10K => _predictTime(10000);
+  String get predictedHalfMarathon => _predictTime(21097);
+  String get predictedMarathon => _predictTime(42195);
+
+  String _predictTime(double meters) {
+    if (distanceMeters < 500 || duration.inSeconds < 60) return '--:--';
+    final paceSecondsPerMeter = duration.inSeconds / distanceMeters;
+    final predictedSeconds = (paceSecondsPerMeter * meters).round();
+    final hours = predictedSeconds ~/ 3600;
+    final minutes = (predictedSeconds % 3600) ~/ 60;
+    final secs = predictedSeconds % 60;
+    if (hours > 0) {
+      return '${hours}h${minutes.toString().padLeft(2, '0')}m';
+    }
+    return '${minutes}:${secs.toString().padLeft(2, '0')}';
+  }
 
   ActivityState copyWith({
     ActivityStatus? status,
@@ -64,6 +93,8 @@ class ActivityState {
     String? errorMessage,
     List<Split>? splits,
     double? lastSplitDistance,
+    bool? isAutoPaused,
+    bool? autoPauseEnabled,
   }) {
     return ActivityState(
       status: status ?? this.status,
@@ -77,6 +108,8 @@ class ActivityState {
       errorMessage: errorMessage,
       splits: splits ?? this.splits,
       lastSplitDistance: lastSplitDistance ?? this.lastSplitDistance,
+      isAutoPaused: isAutoPaused ?? this.isAutoPaused,
+      autoPauseEnabled: autoPauseEnabled ?? this.autoPauseEnabled,
     );
   }
 
@@ -126,8 +159,13 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
   DateTime? _startTime;
   Duration _pausedDuration = Duration.zero;
   DateTime? _pauseStartTime;
+  DateTime? _autoPauseStartTime;
 
   ActivityNotifier(this._locationService, this._databaseService) : super(ActivityState());
+
+  void toggleAutoPause() {
+    state = state.copyWith(autoPauseEnabled: !state.autoPauseEnabled);
+  }
 
   Future<void> startActivity(String type) async {
     try {
@@ -173,6 +211,23 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
             newLastSplitDistance = currentKm * 1000.0;
           }
 
+          // Auto-pause logic
+          bool newAutoPaused = state.isAutoPaused;
+          if (state.autoPauseEnabled && point.speed != null) {
+            if (!state.isAutoPaused && point.speed! < 0.5) {
+              // Speed below 1.8 km/h - auto pause
+              newAutoPaused = true;
+              _autoPauseStartTime ??= DateTime.now();
+            } else if (state.isAutoPaused && point.speed! > 1.0) {
+              // Speed above 3.6 km/h - resume
+              newAutoPaused = false;
+              if (_autoPauseStartTime != null) {
+                _pausedDuration += DateTime.now().difference(_autoPauseStartTime!);
+                _autoPauseStartTime = null;
+              }
+            }
+          }
+
           state = state.copyWith(
             trackPoints: newPoints,
             distanceMeters: newDistance,
@@ -181,6 +236,7 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
             accuracy: point.accuracy,
             splits: newSplits,
             lastSplitDistance: newLastSplitDistance,
+            isAutoPaused: newAutoPaused,
           );
         },
         onError: (error) {
@@ -189,7 +245,7 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
       );
 
       _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (state.status == ActivityStatus.recording && _startTime != null) {
+        if (state.status == ActivityStatus.recording && _startTime != null && !state.isAutoPaused) {
           final elapsed = DateTime.now().difference(_startTime!) - _pausedDuration;
           state = state.copyWith(duration: elapsed);
         }
@@ -252,6 +308,7 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
     _startTime = null;
     _pausedDuration = Duration.zero;
     _pauseStartTime = null;
+    _autoPauseStartTime = null;
     state = ActivityState();
   }
 
