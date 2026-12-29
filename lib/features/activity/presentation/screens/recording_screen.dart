@@ -25,9 +25,6 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
   void initState() {
     super.initState();
     _checkNightMode();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(activityProvider.notifier).startActivity(widget.activityType);
-    });
   }
 
   void _checkNightMode() {
@@ -47,6 +44,13 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     final locationService = ref.read(locationServiceProvider);
     final position = await locationService.getCurrentPosition();
     if (position != null) {
+      // Add current position marker
+      await _pointManager?.create(PointAnnotationOptions(
+        geometry: Point(coordinates: Position(position.longitude, position.latitude)),
+        iconSize: 0.15,
+        iconColor: Colors.blue.value,
+      ));
+
       await mapboxMap.flyTo(
         CameraOptions(
           center: Point(coordinates: Position(position.longitude, position.latitude)),
@@ -76,29 +80,47 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
   }
 
   void _updateTrackOnMap(List<TrackPoint> points) async {
-    if (_mapboxMap == null || _polylineManager == null || points.length < 2) return;
+    if (_mapboxMap == null || _polylineManager == null) return;
 
     await _polylineManager!.deleteAll();
     await _pointManager?.deleteAll();
 
-    final coordinates = points.map((p) => Position(p.longitude, p.latitude)).toList();
-    await _polylineManager!.create(PolylineAnnotationOptions(
-      geometry: LineString(coordinates: coordinates),
-      lineColor: 0xFFD4A84B.toInt(),
-      lineWidth: 4.0,
-    ));
+    if (points.length >= 2) {
+      final coordinates = points.map((p) => Position(p.longitude, p.latitude)).toList();
+      await _polylineManager!.create(PolylineAnnotationOptions(
+        geometry: LineString(coordinates: coordinates),
+        lineColor: 0xFFD4A84B.toInt(),
+        lineWidth: 4.0,
+      ));
+    }
 
-    if (_followUser) {
+    if (points.isNotEmpty) {
+      // Start marker (green)
+      await _pointManager?.create(PointAnnotationOptions(
+        geometry: Point(coordinates: Position(points.first.longitude, points.first.latitude)),
+        iconSize: 0.12,
+        iconColor: const Color(0xFF8B9A6B).value,
+      ));
+
+      // Current position marker (blue pulsing effect simulated with larger icon)
       final lastPoint = points.last;
-      await _mapboxMap!.flyTo(
-        CameraOptions(
-          center: Point(coordinates: Position(lastPoint.longitude, lastPoint.latitude)),
-          zoom: 16.0,
-          pitch: _is3DEnabled ? 60.0 : 0.0,
-          bearing: lastPoint.heading ?? 0.0,
-        ),
-        MapAnimationOptions(duration: 500),
-      );
+      await _pointManager?.create(PointAnnotationOptions(
+        geometry: Point(coordinates: Position(lastPoint.longitude, lastPoint.latitude)),
+        iconSize: 0.15,
+        iconColor: const Color(0xFF4A90D9).value,
+      ));
+
+      if (_followUser) {
+        await _mapboxMap!.flyTo(
+          CameraOptions(
+            center: Point(coordinates: Position(lastPoint.longitude, lastPoint.latitude)),
+            zoom: 16.0,
+            pitch: _is3DEnabled ? 60.0 : 0.0,
+            bearing: lastPoint.heading ?? 0.0,
+          ),
+          MapAnimationOptions(duration: 500),
+        );
+      }
     }
   }
 

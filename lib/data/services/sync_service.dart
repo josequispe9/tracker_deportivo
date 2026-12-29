@@ -104,6 +104,23 @@ class SyncService {
       );
     }
   }
+
+  Future<bool> deleteActivity(String activityId) async {
+    try {
+      // Delete splits first (foreign key)
+      await _supabase.from('splits').delete().eq('activity_id', activityId);
+
+      // Delete track points
+      await _supabase.from('track_points').delete().eq('activity_id', activityId);
+
+      // Delete activity
+      await _supabase.from('activities').delete().eq('id', activityId);
+
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
 }
 
 class SyncResult {

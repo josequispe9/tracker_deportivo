@@ -193,77 +193,120 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final icon = _getActivityIcon(activity.type);
     final color = _getActivityColor(activity.type);
 
-    return GestureDetector(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(builder: (context) => ActivityDetailScreen(activity: activity)),
-      ),
-      child: Container(
+    return Dismissible(
+      key: Key(activity.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
         margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: const Color(0xFF1C1C1A),
+          color: const Color(0xFFC9463D),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFF3D3D36)),
         ),
-        child: Row(
-          children: [
-            // Icon
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(6),
-                border: Border(left: BorderSide(color: color, width: 3)),
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        child: const Icon(Icons.delete, color: Colors.white),
+      ),
+      confirmDismiss: (direction) => _confirmDelete(activity),
+      onDismissed: (direction) => _deleteActivity(activity),
+      child: GestureDetector(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (context) => ActivityDetailScreen(activity: activity)),
+        ),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1C1C1A),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFF3D3D36)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border(left: BorderSide(color: color, width: 3)),
+                ),
+                child: Icon(icon, color: color, size: 24),
               ),
-              child: Icon(icon, color: color, size: 24),
-            ),
-            const SizedBox(width: 16),
-            // Info
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        activity.type.toUpperCase(),
-                        style: const TextStyle(
-                          color: Color(0xFFE8E4DB),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                      Text(
-                        _formatDate(activity.startTime),
-                        style: const TextStyle(
-                          color: Color(0xFF6B6B65),
-                          fontSize: 10,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      _buildMiniStat('DIST', '${activity.formattedDistance} km'),
-                      const SizedBox(width: 16),
-                      _buildMiniStat('TIME', activity.formattedDuration),
-                      const SizedBox(width: 16),
-                      _buildMiniStat('PACE', '${activity.formattedPace} /km'),
-                    ],
-                  ),
-                ],
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(activity.type.toUpperCase(), style: const TextStyle(color: Color(0xFFE8E4DB), fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 1)),
+                        Text(_formatDate(activity.startTime), style: const TextStyle(color: Color(0xFF6B6B65), fontSize: 10, fontFamily: 'monospace')),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        _buildMiniStat('DIST', '${activity.formattedDistance} km'),
+                        const SizedBox(width: 16),
+                        _buildMiniStat('TIME', activity.formattedDuration),
+                        const SizedBox(width: 16),
+                        _buildMiniStat('PACE', '${activity.formattedPace} /km'),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Icon(Icons.chevron_right, color: Color(0xFF6B6B65), size: 20),
-          ],
+              const Icon(Icons.chevron_right, color: Color(0xFF6B6B65), size: 20),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  Future<bool> _confirmDelete(ActivityRecord activity) async {
+    return await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF2A2A26),
+        title: const Text('Eliminar actividad?', style: TextStyle(color: Colors.white)),
+        content: Text(
+          '${activity.type.toUpperCase()} - ${activity.formattedDistance} km\n${_formatDate(activity.startTime)}',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar', style: TextStyle(color: Color(0xFF8B9A6B))),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Eliminar', style: TextStyle(color: Color(0xFFC9463D))),
+          ),
+        ],
+      ),
+    ) ?? false;
+  }
+
+  Future<void> _deleteActivity(ActivityRecord activity) async {
+    final db = ref.read(databaseServiceProvider);
+
+    // Delete from local DB
+    await db.deleteActivity(activity.id);
+
+    // Delete from Supabase
+    final syncService = SyncService(Supabase.instance.client, db);
+    await syncService.deleteActivity(activity.id);
+
+    setState(() {
+      _activities.removeWhere((a) => a.id == activity.id);
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Actividad eliminada'), backgroundColor: Color(0xFF6B6B65)),
+      );
+    }
   }
 
   Widget _buildMiniStat(String label, String value) {
@@ -353,7 +396,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             const SizedBox(height: 24),
             // Delete button
             TextButton(
-              onPressed: () => _confirmDelete(activity),
+              onPressed: () async {
+                final confirm = await _confirmDelete(activity);
+                if (confirm && mounted) {
+                  await _deleteActivity(activity);
+                  Navigator.of(context).pop();
+                }
+              },
               child: const Text('ELIMINAR', style: TextStyle(color: Color(0xFFC9463D), letterSpacing: 1)),
             ),
             const SizedBox(height: 20),
@@ -393,29 +442,6 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     );
   }
 
-  void _confirmDelete(ActivityRecord activity) {
-    Navigator.of(context).pop();
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF2A2A26),
-        title: const Text('Eliminar actividad?', style: TextStyle(color: Color(0xFFE8E4DB))),
-        content: const Text('Esta accion no se puede deshacer.', style: TextStyle(color: Color(0xFF6B6B65))),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar', style: TextStyle(color: Color(0xFF6B6B65)))),
-          TextButton(
-            onPressed: () async {
-              final db = ref.read(databaseServiceProvider);
-              await db.deleteActivity(activity.id);
-              Navigator.of(context).pop();
-              _loadActivities();
-            },
-            child: const Text('Eliminar', style: TextStyle(color: Color(0xFFC9463D))),
-          ),
-        ],
-      ),
-    );
-  }
 
   IconData _getActivityIcon(String type) {
     switch (type) {
