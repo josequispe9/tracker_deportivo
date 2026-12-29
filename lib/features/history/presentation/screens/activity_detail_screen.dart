@@ -201,6 +201,24 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                           _buildMiniStat('DESNIVEL', '${(activity.maxAltitude! - activity.minAltitude!).toStringAsFixed(0)}m'),
                       ],
                     ),
+                    // Elevation profile
+                    if (_trackPoints.isNotEmpty && _trackPoints.any((p) => p.altitude != null)) ...[
+                      const SizedBox(height: 16),
+                      const Divider(color: Color(0xFF3D3D36), height: 1),
+                      const SizedBox(height: 12),
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('ELEVACION', style: TextStyle(fontSize: 10, color: Color(0xFF6B6B65), letterSpacing: 1)),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 60,
+                        child: CustomPaint(
+                          size: const Size(double.infinity, 60),
+                          painter: ElevationPainter(_trackPoints),
+                        ),
+                      ),
+                    ],
                     // Splits
                     if (_splits.isNotEmpty) ...[
                       const SizedBox(height: 16),
@@ -320,4 +338,61 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
     final months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
     return '${date.day} ${months[date.month - 1]} ${date.year} · ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
+}
+
+class ElevationPainter extends CustomPainter {
+  final List<TrackPoint> points;
+
+  ElevationPainter(this.points);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final altitudes = points.where((p) => p.altitude != null).map((p) => p.altitude!).toList();
+    if (altitudes.length < 2) return;
+
+    final minAlt = altitudes.reduce((a, b) => a < b ? a : b);
+    final maxAlt = altitudes.reduce((a, b) => a > b ? a : b);
+    final range = maxAlt - minAlt;
+    if (range < 1) return;
+
+    final path = Path();
+    final fillPath = Path();
+
+    for (int i = 0; i < altitudes.length; i++) {
+      final x = (i / (altitudes.length - 1)) * size.width;
+      final y = size.height - ((altitudes[i] - minAlt) / range) * size.height;
+
+      if (i == 0) {
+        path.moveTo(x, y);
+        fillPath.moveTo(x, size.height);
+        fillPath.lineTo(x, y);
+      } else {
+        path.lineTo(x, y);
+        fillPath.lineTo(x, y);
+      }
+    }
+
+    fillPath.lineTo(size.width, size.height);
+    fillPath.close();
+
+    // Fill gradient
+    final fillPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0x408B9A6B), Color(0x008B9A6B)],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+    canvas.drawPath(fillPath, fillPaint);
+
+    // Line
+    final linePaint = Paint()
+      ..color = const Color(0xFF8B9A6B)
+      ..strokeWidth = 2
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(path, linePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

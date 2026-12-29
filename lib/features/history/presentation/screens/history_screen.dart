@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tracker_deportivo/data/services/database_service.dart';
+import 'package:tracker_deportivo/data/services/sync_service.dart';
 import 'package:tracker_deportivo/features/activity/presentation/providers/activity_provider.dart';
 import 'package:tracker_deportivo/features/history/presentation/screens/activity_detail_screen.dart';
 
@@ -14,6 +16,7 @@ class HistoryScreen extends ConsumerStatefulWidget {
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   List<ActivityRecord> _activities = [];
   bool _loading = true;
+  bool _syncing = false;
 
   @override
   void initState() {
@@ -28,6 +31,25 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       _activities = activities;
       _loading = false;
     });
+  }
+
+  Future<void> _syncToCloud() async {
+    setState(() => _syncing = true);
+
+    final db = ref.read(databaseServiceProvider);
+    final syncService = SyncService(Supabase.instance.client, db);
+    final result = await syncService.syncActivities();
+
+    setState(() => _syncing = false);
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.message),
+          backgroundColor: result.success ? const Color(0xFF8B9A6B) : const Color(0xFFC9463D),
+        ),
+      );
+    }
   }
 
   @override
@@ -50,6 +72,15 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           icon: const Icon(Icons.arrow_back, color: Color(0xFF6B6B65)),
           onPressed: () => Navigator.of(context).pop(),
         ),
+        actions: [
+          IconButton(
+            icon: _syncing
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFD4A84B)))
+              : const Icon(Icons.cloud_upload_outlined, color: Color(0xFF6B6B65)),
+            onPressed: _syncing ? null : _syncToCloud,
+            tooltip: 'Sincronizar con la nube',
+          ),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: Color(0xFFD4A84B)))
