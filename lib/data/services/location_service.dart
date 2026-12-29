@@ -66,7 +66,7 @@ class LocationService {
     if (!await checkPermissions()) return null;
 
     return await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      desiredAccuracy: LocationAccuracy.high,
     );
   }
 

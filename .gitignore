@@ -1,6 +1,8 @@
 # Secrets
 .env
 lib/core/constants/secrets.dart
+**/android/gradle.properties
+**/android/app/src/main/res/values/strings.xml
 
 # Flutter/Dart
 .dart_tool/

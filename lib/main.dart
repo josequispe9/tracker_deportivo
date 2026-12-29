@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tracker_deportivo/core/constants/secrets.dart';
 import 'package:tracker_deportivo/core/constants/supabase_config.dart';
 import 'package:tracker_deportivo/core/theme/app_theme.dart';
 import 'package:tracker_deportivo/features/home/presentation/screens/home_screen.dart';
@@ -13,6 +15,9 @@ void main() async {
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
+
+  // Initialize Mapbox
+  MapboxOptions.setAccessToken(Secrets.mapboxPublicToken);
 
   // Initialize Supabase
   await Supabase.initialize(
