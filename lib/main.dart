@@ -1,21 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tracker_deportivo/core/constants/supabase_config.dart';
 import 'package:tracker_deportivo/core/theme/app_theme.dart';
-import 'package:tracker_deportivo/core/router/app_router.dart';
-import 'package:tracker_deportivo/data/local/database.dart';
+import 'package:tracker_deportivo/features/home/presentation/screens/home_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Lock orientation to portrait during activities for better UX
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
 
-  // Initialize local database
-  await AppDatabase.initialize();
+  // Initialize Supabase
+  await Supabase.initialize(
+    url: SupabaseConfig.url,
+    anonKey: SupabaseConfig.anonKey,
+  );
 
   runApp(
     const ProviderScope(
@@ -24,20 +27,21 @@ void main() async {
   );
 }
 
+// Global Supabase client accessor
+final supabase = Supabase.instance.client;
+
 class TrackerDeportivoApp extends ConsumerWidget {
   const TrackerDeportivoApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final router = ref.watch(appRouterProvider);
-
-    return MaterialApp.router(
+    return MaterialApp(
       title: 'Tracker Deportivo',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.system,
-      routerConfig: router,
+      themeMode: ThemeMode.dark,
+      home: const HomeScreen(),
     );
   }
 }

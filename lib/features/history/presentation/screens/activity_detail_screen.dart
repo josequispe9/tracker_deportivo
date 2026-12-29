@@ -1,0 +1,289 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:tracker_deportivo/core/constants/supabase_config.dart';
+import 'package:tracker_deportivo/data/services/database_service.dart';
+import 'package:tracker_deportivo/data/services/location_service.dart';
+import 'package:tracker_deportivo/features/activity/presentation/providers/activity_provider.dart';
+
+class ActivityDetailScreen extends ConsumerStatefulWidget {
+  final ActivityRecord activity;
+
+  const ActivityDetailScreen({super.key, required this.activity});
+
+  @override
+  ConsumerState<ActivityDetailScreen> createState() => _ActivityDetailScreenState();
+}
+
+class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
+  List<TrackPoint> _trackPoints = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTrackPoints();
+  }
+
+  Future<void> _loadTrackPoints() async {
+    final db = ref.read(databaseServiceProvider);
+    final points = await db.getTrackPoints(widget.activity.id);
+    setState(() {
+      _trackPoints = points;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activity = widget.activity;
+    final mapboxUrl = 'https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/{z}/{x}/{y}@2x?access_token=${MapboxConfig.publicToken}';
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF131311),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Header
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  GestureDetector(
+                    onTap: () => Navigator.of(context).pop(),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1C1C1A),
+                        border: Border.all(color: const Color(0xFF3D3D36)),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(Icons.arrow_back, color: Color(0xFF6B6B65), size: 20),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          activity.type.toUpperCase(),
+                          style: const TextStyle(
+                            color: Color(0xFFD4A84B),
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 2,
+                          ),
+                        ),
+                        Text(
+                          _formatDate(activity.startTime),
+                          style: const TextStyle(color: Color(0xFF6B6B65), fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Map
+            Expanded(
+              flex: 2,
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF3D3D36)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator(color: Color(0xFFD4A84B)))
+                    : _trackPoints.isEmpty
+                        ? const Center(child: Text('Sin datos de track', style: TextStyle(color: Color(0xFF6B6B65))))
+                        : FlutterMap(
+                            options: MapOptions(
+                              initialCenter: _getCenter(),
+                              initialZoom: _getZoom(),
+                            ),
+                            children: [
+                              TileLayer(
+                                urlTemplate: mapboxUrl,
+                                userAgentPackageName: 'com.trackerdeportivo.app',
+                                tileSize: 512,
+                                zoomOffset: -1,
+                              ),
+                              PolylineLayer(
+                                polylines: [
+                                  Polyline(
+                                    points: _trackPoints.map((p) => LatLng(p.latitude, p.longitude)).toList(),
+                                    color: const Color(0xFFD4A84B),
+                                    strokeWidth: 4.0,
+                                  ),
+                                ],
+                              ),
+                              MarkerLayer(
+                                markers: [
+                                  // Start
+                                  Marker(
+                                    point: LatLng(_trackPoints.first.latitude, _trackPoints.first.longitude),
+                                    width: 24,
+                                    height: 24,
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF8B9A6B),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: Colors.white, width: 3),
+                                      ),
+                                      child: const Icon(Icons.play_arrow, color: Colors.white, size: 14),
+                                    ),
+                                  ),
+                                  // End
+                                  Marker(
+                                    point: LatLng(_trackPoints.last.latitude, _trackPoints.last.longitude),
+                                    width: 24,
+                                    height: 24,
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFC9463D),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: Colors.white, width: 3),
+                                      ),
+                                      child: const Icon(Icons.flag, color: Colors.white, size: 14),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // Stats
+            Expanded(
+              flex: 1,
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1C1C1A),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF3D3D36)),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _buildStat('DISTANCIA', activity.formattedDistance, 'KM'),
+                        Container(width: 1, height: 40, color: const Color(0xFF3D3D36)),
+                        _buildStat('TIEMPO', activity.formattedDuration, ''),
+                        Container(width: 1, height: 40, color: const Color(0xFF3D3D36)),
+                        _buildStat('PACE', activity.formattedPace, '/KM'),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _buildMiniStat('PUNTOS GPS', '${activity.pointsCount}'),
+                        if (activity.maxAltitude != null)
+                          _buildMiniStat('ALT MAX', '${activity.maxAltitude!.toStringAsFixed(0)}m'),
+                        if (activity.minAltitude != null)
+                          _buildMiniStat('ALT MIN', '${activity.minAltitude!.toStringAsFixed(0)}m'),
+                        if (activity.maxAltitude != null && activity.minAltitude != null)
+                          _buildMiniStat('DESNIVEL', '${(activity.maxAltitude! - activity.minAltitude!).toStringAsFixed(0)}m'),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  LatLng _getCenter() {
+    if (_trackPoints.isEmpty) return const LatLng(-34.6037, -58.3816);
+
+    double minLat = _trackPoints.first.latitude;
+    double maxLat = _trackPoints.first.latitude;
+    double minLon = _trackPoints.first.longitude;
+    double maxLon = _trackPoints.first.longitude;
+
+    for (final p in _trackPoints) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLon) minLon = p.longitude;
+      if (p.longitude > maxLon) maxLon = p.longitude;
+    }
+
+    return LatLng((minLat + maxLat) / 2, (minLon + maxLon) / 2);
+  }
+
+  double _getZoom() {
+    if (_trackPoints.length < 2) return 16.0;
+
+    double minLat = _trackPoints.first.latitude;
+    double maxLat = _trackPoints.first.latitude;
+    double minLon = _trackPoints.first.longitude;
+    double maxLon = _trackPoints.first.longitude;
+
+    for (final p in _trackPoints) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLon) minLon = p.longitude;
+      if (p.longitude > maxLon) maxLon = p.longitude;
+    }
+
+    final latDiff = maxLat - minLat;
+    final lonDiff = maxLon - minLon;
+    final maxDiff = latDiff > lonDiff ? latDiff : lonDiff;
+
+    if (maxDiff < 0.001) return 18.0;
+    if (maxDiff < 0.005) return 16.0;
+    if (maxDiff < 0.01) return 15.0;
+    if (maxDiff < 0.05) return 13.0;
+    if (maxDiff < 0.1) return 12.0;
+    return 11.0;
+  }
+
+  Widget _buildStat(String label, String value, String unit) {
+    return Column(
+      children: [
+        Text(label, style: const TextStyle(fontSize: 9, color: Color(0xFF6B6B65), letterSpacing: 1)),
+        const SizedBox(height: 4),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(value, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Color(0xFFE8E4DB), fontFamily: 'monospace')),
+            if (unit.isNotEmpty) Text(' $unit', style: const TextStyle(fontSize: 10, color: Color(0xFF6B6B65))),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMiniStat(String label, String value) {
+    return Column(
+      children: [
+        Text(label, style: const TextStyle(fontSize: 8, color: Color(0xFF6B6B65), letterSpacing: 1)),
+        const SizedBox(height: 2),
+        Text(value, style: const TextStyle(fontSize: 12, color: Color(0xFFE8E4DB), fontFamily: 'monospace', fontWeight: FontWeight.w600)),
+      ],
+    );
+  }
+
+  String _formatDate(DateTime date) {
+    final months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    return '${date.day} ${months[date.month - 1]} ${date.year} · ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+  }
+}

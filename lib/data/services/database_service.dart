@@ -1,0 +1,181 @@
+import 'package:sqflite/sqflite.dart';
+import 'package:path/path.dart';
+import 'package:tracker_deportivo/data/services/location_service.dart';
+
+class ActivityRecord {
+  final String id;
+  final String type;
+  final DateTime startTime;
+  final DateTime endTime;
+  final int durationSeconds;
+  final double distanceMeters;
+  final double? avgSpeed;
+  final double? maxAltitude;
+  final double? minAltitude;
+  final int pointsCount;
+
+  ActivityRecord({
+    required this.id,
+    required this.type,
+    required this.startTime,
+    required this.endTime,
+    required this.durationSeconds,
+    required this.distanceMeters,
+    this.avgSpeed,
+    this.maxAltitude,
+    this.minAltitude,
+    required this.pointsCount,
+  });
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'type': type,
+    'start_time': startTime.toIso8601String(),
+    'end_time': endTime.toIso8601String(),
+    'duration_seconds': durationSeconds,
+    'distance_meters': distanceMeters,
+    'avg_speed': avgSpeed,
+    'max_altitude': maxAltitude,
+    'min_altitude': minAltitude,
+    'points_count': pointsCount,
+  };
+
+  factory ActivityRecord.fromMap(Map<String, dynamic> map) => ActivityRecord(
+    id: map['id'],
+    type: map['type'],
+    startTime: DateTime.parse(map['start_time']),
+    endTime: DateTime.parse(map['end_time']),
+    durationSeconds: map['duration_seconds'],
+    distanceMeters: map['distance_meters'],
+    avgSpeed: map['avg_speed'],
+    maxAltitude: map['max_altitude'],
+    minAltitude: map['min_altitude'],
+    pointsCount: map['points_count'],
+  );
+
+  String get formattedDistance => (distanceMeters / 1000).toStringAsFixed(2);
+
+  String get formattedDuration {
+    final hours = durationSeconds ~/ 3600;
+    final minutes = (durationSeconds % 3600) ~/ 60;
+    final secs = durationSeconds % 60;
+    if (hours > 0) {
+      return '${hours}h ${minutes}m';
+    }
+    return '${minutes}m ${secs}s';
+  }
+
+  String get formattedPace {
+    final km = distanceMeters / 1000;
+    if (km < 0.01) return '--:--';
+    final paceMinutes = (durationSeconds / 60) / km;
+    final mins = paceMinutes.floor();
+    final secs = ((paceMinutes - mins) * 60).round();
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
+}
+
+class DatabaseService {
+  static Database? _database;
+
+  Future<Database> get database async {
+    if (_database != null) return _database!;
+    _database = await _initDB();
+    return _database!;
+  }
+
+  Future<Database> _initDB() async {
+    final path = join(await getDatabasesPath(), 'tracker_deportivo.db');
+    return await openDatabase(
+      path,
+      version: 1,
+      onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE activities (
+            id TEXT PRIMARY KEY,
+            type TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            duration_seconds INTEGER NOT NULL,
+            distance_meters REAL NOT NULL,
+            avg_speed REAL,
+            max_altitude REAL,
+            min_altitude REAL,
+            points_count INTEGER NOT NULL,
+            synced INTEGER DEFAULT 0
+          )
+        ''');
+
+        await db.execute('''
+          CREATE TABLE track_points (
+            id TEXT PRIMARY KEY,
+            activity_id TEXT NOT NULL,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            altitude REAL,
+            speed REAL,
+            accuracy REAL,
+            heading REAL,
+            timestamp TEXT NOT NULL,
+            sequence INTEGER NOT NULL,
+            FOREIGN KEY (activity_id) REFERENCES activities (id)
+          )
+        ''');
+      },
+    );
+  }
+
+  Future<void> saveActivity(ActivityRecord activity, List<TrackPoint> points) async {
+    final db = await database;
+
+    await db.insert('activities', activity.toMap());
+
+    for (final point in points) {
+      await db.insert('track_points', {
+        'id': point.id,
+        'activity_id': activity.id,
+        'latitude': point.latitude,
+        'longitude': point.longitude,
+        'altitude': point.altitude,
+        'speed': point.speed,
+        'accuracy': point.accuracy,
+        'heading': point.heading,
+        'timestamp': point.timestamp.toIso8601String(),
+        'sequence': point.sequence,
+      });
+    }
+  }
+
+  Future<List<ActivityRecord>> getActivities() async {
+    final db = await database;
+    final maps = await db.query('activities', orderBy: 'start_time DESC');
+    return maps.map((map) => ActivityRecord.fromMap(map)).toList();
+  }
+
+  Future<List<TrackPoint>> getTrackPoints(String activityId) async {
+    final db = await database;
+    final maps = await db.query(
+      'track_points',
+      where: 'activity_id = ?',
+      whereArgs: [activityId],
+      orderBy: 'sequence ASC',
+    );
+    return maps.map((map) => TrackPoint(
+      id: map['id'] as String,
+      latitude: map['latitude'] as double,
+      longitude: map['longitude'] as double,
+      altitude: map['altitude'] as double?,
+      speed: map['speed'] as double?,
+      accuracy: map['accuracy'] as double?,
+      heading: map['heading'] as double?,
+      timestamp: DateTime.parse(map['timestamp'] as String),
+      sequence: map['sequence'] as int,
+    )).toList();
+  }
+
+  Future<void> deleteActivity(String id) async {
+    final db = await database;
+    await db.delete('track_points', where: 'activity_id = ?', whereArgs: [id]);
+    await db.delete('activities', where: 'id = ?', whereArgs: [id]);
+  }
+}

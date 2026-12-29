@@ -1,17 +1,46 @@
 import 'dart:async';
 import 'package:geolocator/geolocator.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tracker_deportivo/features/activity/domain/entities/track_point.dart';
-import 'package:uuid/uuid.dart';
 
-final locationServiceProvider = Provider<LocationService>((ref) {
-  return LocationService();
-});
+class TrackPoint {
+  final String id;
+  final double latitude;
+  final double longitude;
+  final double? altitude;
+  final double? speed;
+  final double? accuracy;
+  final double? heading;
+  final DateTime timestamp;
+  final int sequence;
+
+  TrackPoint({
+    required this.id,
+    required this.latitude,
+    required this.longitude,
+    this.altitude,
+    this.speed,
+    this.accuracy,
+    this.heading,
+    required this.timestamp,
+    required this.sequence,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'latitude': latitude,
+    'longitude': longitude,
+    'altitude': altitude,
+    'speed': speed,
+    'accuracy': accuracy,
+    'heading': heading,
+    'timestamp': timestamp.toIso8601String(),
+    'sequence': sequence,
+  };
+}
 
 class LocationService {
-  final _uuid = const Uuid();
   StreamSubscription<Position>? _positionSubscription;
   final _positionController = StreamController<TrackPoint>.broadcast();
+  int _sequence = 0;
 
   Stream<TrackPoint> get positionStream => _positionController.stream;
 
@@ -40,26 +69,28 @@ class LocationService {
     if (!await checkPermissions()) return null;
 
     return await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+      ),
     );
   }
 
-  Future<void> startTracking({
-    required String activityType,
-  }) async {
+  Future<void> startTracking({String activityType = 'running'}) async {
     if (!await checkPermissions()) {
       throw Exception('Location permissions not granted');
     }
 
-    // Configure based on activity type
+    _sequence = 0;
+
     final LocationSettings settings = _getSettingsForActivity(activityType);
 
     _positionSubscription = Geolocator.getPositionStream(
       locationSettings: settings,
     ).listen(
       (position) {
+        _sequence++;
         final trackPoint = TrackPoint(
-          id: _uuid.v4(),
+          id: '${DateTime.now().millisecondsSinceEpoch}_$_sequence',
           latitude: position.latitude,
           longitude: position.longitude,
           altitude: position.altitude,
@@ -67,6 +98,7 @@ class LocationService {
           accuracy: position.accuracy,
           heading: position.heading,
           timestamp: DateTime.now(),
+          sequence: _sequence,
         );
         _positionController.add(trackPoint);
       },
@@ -81,18 +113,18 @@ class LocationService {
       case 'running':
         return const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 5, // Update every 5 meters
+          distanceFilter: 5,
         );
       case 'hiking':
       case 'trekking':
         return const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 15, // Update every 15 meters (saves battery)
+          distanceFilter: 10,
         );
       default:
         return const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 10,
+          distanceFilter: 8,
         );
     }
   }
