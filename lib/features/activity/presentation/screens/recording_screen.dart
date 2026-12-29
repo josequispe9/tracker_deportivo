@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Size;
+import 'package:tracker_deportivo/data/services/database_service.dart';
 import 'package:tracker_deportivo/data/services/location_service.dart';
 import 'package:tracker_deportivo/features/activity/presentation/providers/activity_provider.dart';
+import 'package:tracker_deportivo/features/activity/presentation/screens/share_summary_screen.dart';
 
 class RecordingScreen extends ConsumerStatefulWidget {
   final String activityType;
@@ -372,11 +374,13 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
 
   void _showSummary(BuildContext context) {
     final activity = ref.read(activityProvider);
+    final trackPointsCopy = List<TrackPoint>.from(activity.trackPoints);
+
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF1C1C1A),
       isScrollControlled: true,
-      builder: (context) => Container(
+      builder: (ctx) => Container(
         padding: const EdgeInsets.all(24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.check_circle, color: Color(0xFF8B9A6B), size: 48),
@@ -389,22 +393,57 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
             _buildSummaryStat('PACE', '${activity.formattedPace} /km'),
           ]),
           const SizedBox(height: 24),
-          ElevatedButton(
-            onPressed: () async {
-              final saved = await ref.read(activityProvider.notifier).saveActivity();
-              if (saved && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Guardado'), backgroundColor: Color(0xFF8B9A6B)));
-              }
-              await ref.read(activityProvider.notifier).resetActivity();
-              if (context.mounted) { Navigator.of(context).pop(); Navigator.of(context).pop(); }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF8B9A6B),
-              minimumSize: const Size(double.infinity, 48),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          Row(children: [
+            Expanded(
+              child: ElevatedButton(
+                onPressed: () async {
+                  final saved = await ref.read(activityProvider.notifier).saveActivity();
+                  if (saved && ctx.mounted) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Guardado'), backgroundColor: Color(0xFF8B9A6B)));
+                  }
+                  await ref.read(activityProvider.notifier).resetActivity();
+                  if (ctx.mounted) { Navigator.of(ctx).pop(); Navigator.of(context).pop(); }
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF8B9A6B),
+                  minimumSize: const Size(0, 48),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                ),
+                child: const Text('GUARDAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600)),
+              ),
             ),
-            child: const Text('GUARDAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600)),
-          ),
+            const SizedBox(width: 12),
+            ElevatedButton(
+              onPressed: () async {
+                final saved = await ref.read(activityProvider.notifier).saveActivity();
+                if (!saved) return;
+
+                final db = ref.read(databaseServiceProvider);
+                final activities = await db.getActivities();
+                if (activities.isEmpty) return;
+
+                final savedActivity = activities.first;
+                await ref.read(activityProvider.notifier).resetActivity();
+
+                if (ctx.mounted) {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(builder: (_) => ShareSummaryScreen(
+                      activity: savedActivity,
+                      trackPoints: trackPointsCopy,
+                    )),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFD4A84B),
+                minimumSize: const Size(56, 48),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                padding: EdgeInsets.zero,
+              ),
+              child: const Icon(Icons.share, color: Colors.black),
+            ),
+          ]),
           const SizedBox(height: 32),
         ]),
       ),

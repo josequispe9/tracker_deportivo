@@ -13,6 +13,10 @@
     <!-- Internet for Supabase -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Storage for saving images -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+
     <application
         android:label="Tracker Deportivo"
         android:name="${applicationName}"
