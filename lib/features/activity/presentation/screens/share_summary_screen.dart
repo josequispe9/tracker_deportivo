@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_gallery_saver/image_gallery_saver.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:tracker_deportivo/data/services/database_service.dart';
@@ -87,6 +88,21 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
     setState(() => _generatingVideo = true);
 
     try {
+      // Request permission
+      final status = await Permission.photos.request();
+      if (!status.isGranted) {
+        final storageStatus = await Permission.storage.request();
+        if (!storageStatus.isGranted) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Permiso denegado'), backgroundColor: Colors.red),
+            );
+          }
+          setState(() => _generatingVideo = false);
+          return;
+        }
+      }
+
       final videoService = VideoService();
       final result = await videoService.generateVideo(
         trackPoints: widget.trackPoints,
@@ -94,24 +110,42 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
         activityId: widget.activity.id,
       );
 
-      if (mounted) {
-        if (result.success) {
+      if (!result.success || result.videoUrl == null) {
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Video generado (${result.durationSeconds?.toStringAsFixed(1)}s)'),
-              backgroundColor: const Color(0xFF8B9A6B),
-              action: SnackBarAction(
-                label: 'VER',
-                textColor: Colors.white,
-                onPressed: () {
-                  // TODO: Open video URL
-                },
-              ),
-            ),
+            SnackBar(content: Text(result.error ?? 'Error generando video'), backgroundColor: Colors.red),
+          );
+        }
+        setState(() => _generatingVideo = false);
+        return;
+      }
+
+      // Download and save video to gallery
+      final response = await http.get(Uri.parse(result.videoUrl!));
+      if (response.statusCode != 200) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Error descargando video'), backgroundColor: Colors.red),
+          );
+        }
+        setState(() => _generatingVideo = false);
+        return;
+      }
+
+      final saveResult = await ImageGallerySaver.saveImage(
+        Uint8List.fromList(response.bodyBytes),
+        quality: 100,
+        name: 'tracker_${widget.activity.type}_${DateTime.now().millisecondsSinceEpoch}.mp4',
+      );
+
+      if (mounted) {
+        if (saveResult['isSuccess'] == true) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Video guardado en galería'), backgroundColor: Color(0xFF8B9A6B)),
           );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(result.error ?? 'Error'), backgroundColor: Colors.red),
+            const SnackBar(content: Text('Error guardando video'), backgroundColor: Colors.red),
           );
         }
       }
