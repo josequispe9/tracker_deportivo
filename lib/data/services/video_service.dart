@@ -3,8 +3,7 @@ import 'package:http/http.dart' as http;
 import 'package:tracker_deportivo/data/services/location_service.dart';
 
 class VideoService {
-  // TODO: Cambiar a tu URL de Railway después del deploy
-  static const String _baseUrl = 'https://your-service.railway.app';
+  static const String _baseUrl = 'https://tracker-video-service-production.up.railway.app';
 
   Future<VideoResult> generateVideo({
     required List<TrackPoint> trackPoints,
