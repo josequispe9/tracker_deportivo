@@ -321,12 +321,31 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: Color(0xFF6B6B65), size: 20),
+              Column(
+                children: [
+                  GestureDetector(
+                    onTap: () => _toggleFavorite(activity),
+                    child: Icon(
+                      activity.isFavorite ? Icons.star : Icons.star_border,
+                      color: activity.isFavorite ? const Color(0xFFD4A84B) : const Color(0xFF6B6B65),
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Icon(Icons.chevron_right, color: Color(0xFF6B6B65), size: 20),
+                ],
+              ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _toggleFavorite(ActivityRecord activity) async {
+    final db = ref.read(databaseServiceProvider);
+    await db.updateFavorite(activity.id, !activity.isFavorite);
+    await _loadActivities();
   }
 
   Future<bool> _confirmDelete(ActivityRecord activity) async {

@@ -10,6 +10,7 @@ import 'package:saver_gallery/saver_gallery.dart';
 import 'package:tracker_deportivo/data/services/database_service.dart';
 import 'package:tracker_deportivo/data/services/location_service.dart';
 import 'package:tracker_deportivo/data/services/video_service.dart';
+import 'package:tracker_deportivo/features/activity/presentation/providers/activity_provider.dart';
 
 class ShareSummaryScreen extends ConsumerStatefulWidget {
   final ActivityRecord activity;
@@ -29,6 +30,33 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
   final GlobalKey _repaintKey = GlobalKey();
   bool _saving = false;
   bool _generatingVideo = false;
+  int? _selectedEffort;
+  bool _includeInStats = true;
+
+  static const _effortLabels = [
+    'Muy fácil',
+    'Fácil',
+    'Ligero',
+    'Moderado',
+    'Algo difícil',
+    'Difícil',
+    'Muy difícil',
+    'Intenso',
+    'Muy intenso',
+    'Máximo',
+  ];
+
+  Future<void> _saveEffort(int effort) async {
+    final db = ref.read(databaseServiceProvider);
+    await db.updatePerceivedEffort(widget.activity.id, effort);
+    setState(() => _selectedEffort = effort);
+  }
+
+  Future<void> _toggleIncludeInStats(bool value) async {
+    final db = ref.read(databaseServiceProvider);
+    await db.updateIncludeInStats(widget.activity.id, value);
+    setState(() => _includeInStats = value);
+  }
 
   Future<void> _saveToGallery() async {
     setState(() => _saving = true);
@@ -160,10 +188,20 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
       body: Column(
         children: [
           Expanded(
-            child: Center(
-              child: RepaintBoundary(
-                key: _repaintKey,
-                child: _buildShareCard(),
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  const SizedBox(height: 16),
+                  RepaintBoundary(
+                    key: _repaintKey,
+                    child: _buildShareCard(),
+                  ),
+                  const SizedBox(height: 24),
+                  _buildEffortSelector(),
+                  const SizedBox(height: 16),
+                  _buildIncludeInStatsToggle(),
+                  const SizedBox(height: 16),
+                ],
               ),
             ),
           ),
@@ -359,6 +397,142 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
   String _formatDate(DateTime date) {
     final months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
     return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  Widget _buildEffortSelector() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1C1C1A),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF3D3D36)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'ESFUERZO PERCIBIDO',
+                style: TextStyle(
+                  color: Color(0xFF6B6B65),
+                  fontSize: 11,
+                  letterSpacing: 1,
+                  fontFamily: 'monospace',
+                ),
+              ),
+              if (_selectedEffort != null)
+                Text(
+                  _effortLabels[_selectedEffort! - 1],
+                  style: TextStyle(
+                    color: _getEffortColor(_selectedEffort!),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: List.generate(10, (index) {
+              final effort = index + 1;
+              final isSelected = _selectedEffort == effort;
+              return GestureDetector(
+                onTap: () => _saveEffort(effort),
+                child: Container(
+                  width: 28,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? _getEffortColor(effort)
+                        : _getEffortColor(effort).withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(6),
+                    border: isSelected
+                        ? Border.all(color: Colors.white, width: 2)
+                        : null,
+                  ),
+                  child: Center(
+                    child: Text(
+                      '$effort',
+                      style: TextStyle(
+                        color: isSelected ? Colors.white : _getEffortColor(effort),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: const [
+              Text('Fácil', style: TextStyle(color: Color(0xFF6B6B65), fontSize: 10)),
+              Text('Máximo', style: TextStyle(color: Color(0xFF6B6B65), fontSize: 10)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIncludeInStatsToggle() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1C1C1A),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF3D3D36)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              Text(
+                'INCLUIR EN ESTADÍSTICAS',
+                style: TextStyle(
+                  color: Color(0xFF6B6B65),
+                  fontSize: 11,
+                  letterSpacing: 1,
+                  fontFamily: 'monospace',
+                ),
+              ),
+              SizedBox(height: 4),
+              Text(
+                'Contabilizar en totales globales',
+                style: TextStyle(
+                  color: Color(0xFF6B6B65),
+                  fontSize: 10,
+                ),
+              ),
+            ],
+          ),
+          Switch(
+            value: _includeInStats,
+            onChanged: _toggleIncludeInStats,
+            activeColor: const Color(0xFF8B9A6B),
+            activeTrackColor: const Color(0xFF8B9A6B).withOpacity(0.3),
+            inactiveThumbColor: const Color(0xFF6B6B65),
+            inactiveTrackColor: const Color(0xFF3D3D36),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color _getEffortColor(int effort) {
+    if (effort <= 3) return const Color(0xFF8B9A6B); // Verde - fácil
+    if (effort <= 5) return const Color(0xFFD4A84B); // Amarillo - moderado
+    if (effort <= 7) return const Color(0xFFE07B39); // Naranja - difícil
+    return const Color(0xFFC9463D); // Rojo - máximo
   }
 }
 

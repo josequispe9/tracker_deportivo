@@ -12,6 +12,7 @@ class StatsScreen extends ConsumerStatefulWidget {
 
 class _StatsScreenState extends ConsumerState<StatsScreen> {
   bool _loading = true;
+  bool _onlyIncluded = true; // Filtro: solo incluidas en stats
 
   // Totals
   int _totalActivities = 0;
@@ -60,6 +61,9 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
     int longestDur = 0;
 
     for (final activity in activities) {
+      // Filtrar según _onlyIncluded
+      if (_onlyIncluded && !activity.includeInStats) continue;
+
       totalAct++;
       totalDist += activity.distanceMeters;
       totalDur += activity.durationSeconds;
@@ -133,14 +137,18 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'Resumen de todas tus actividades',
-                        style: TextStyle(
+                      Text(
+                        _onlyIncluded ? 'Solo actividades incluidas' : 'Todas las actividades',
+                        style: const TextStyle(
                           fontSize: 14,
                           color: Color(0xFF6B6B65),
                         ),
                       ),
-                      const SizedBox(height: 32),
+                      const SizedBox(height: 16),
+
+                      // Filter toggle
+                      _buildFilterToggle(),
+                      const SizedBox(height: 24),
 
                       // Total stats
                       _buildSectionTitle('TOTALES'),
@@ -325,5 +333,74 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
     final mins = paceMinPerKm.floor();
     final secs = ((paceMinPerKm - mins) * 60).round();
     return '$mins:${secs.toString().padLeft(2, '0')} /km';
+  }
+
+  Widget _buildFilterToggle() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2A2A26),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFF3D3D36)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: () {
+                if (!_onlyIncluded) {
+                  setState(() => _onlyIncluded = true);
+                  _loadStats();
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: _onlyIncluded ? const Color(0xFF8B9A6B) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  'INCLUIDAS',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: _onlyIncluded ? Colors.white : const Color(0xFF6B6B65),
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: GestureDetector(
+              onTap: () {
+                if (_onlyIncluded) {
+                  setState(() => _onlyIncluded = false);
+                  _loadStats();
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: !_onlyIncluded ? const Color(0xFFD4A84B) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  'TODAS',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: !_onlyIncluded ? Colors.black : const Color(0xFF6B6B65),
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

@@ -16,6 +16,9 @@ class ActivityRecord {
   final double? minAltitude;
   final int pointsCount;
   final int? avgCadence;
+  final int? perceivedEffort;
+  final bool includeInStats;
+  final bool isFavorite;
 
   ActivityRecord({
     required this.id,
@@ -31,9 +34,18 @@ class ActivityRecord {
     this.minAltitude,
     required this.pointsCount,
     this.avgCadence,
+    this.perceivedEffort,
+    this.includeInStats = true,
+    this.isFavorite = false,
   });
 
-  ActivityRecord copyWith({String? title, String? description}) => ActivityRecord(
+  ActivityRecord copyWith({
+    String? title,
+    String? description,
+    int? perceivedEffort,
+    bool? includeInStats,
+    bool? isFavorite,
+  }) => ActivityRecord(
     id: id,
     type: type,
     title: title ?? this.title,
@@ -47,6 +59,9 @@ class ActivityRecord {
     minAltitude: minAltitude,
     pointsCount: pointsCount,
     avgCadence: avgCadence,
+    perceivedEffort: perceivedEffort ?? this.perceivedEffort,
+    includeInStats: includeInStats ?? this.includeInStats,
+    isFavorite: isFavorite ?? this.isFavorite,
   );
 
   Map<String, dynamic> toMap() => {
@@ -63,6 +78,9 @@ class ActivityRecord {
     'min_altitude': minAltitude,
     'points_count': pointsCount,
     'avg_cadence': avgCadence,
+    'perceived_effort': perceivedEffort,
+    'include_in_stats': includeInStats ? 1 : 0,
+    'is_favorite': isFavorite ? 1 : 0,
   };
 
   factory ActivityRecord.fromMap(Map<String, dynamic> map) => ActivityRecord(
@@ -79,7 +97,27 @@ class ActivityRecord {
     minAltitude: map['min_altitude'],
     pointsCount: map['points_count'],
     avgCadence: map['avg_cadence'],
+    perceivedEffort: map['perceived_effort'],
+    includeInStats: map['include_in_stats'] == 1 || map['include_in_stats'] == true,
+    isFavorite: map['is_favorite'] == 1 || map['is_favorite'] == true,
   );
+
+  String get effortLabel {
+    if (perceivedEffort == null) return '';
+    switch (perceivedEffort) {
+      case 1: return 'Muy fácil';
+      case 2: return 'Fácil';
+      case 3: return 'Ligero';
+      case 4: return 'Moderado';
+      case 5: return 'Algo difícil';
+      case 6: return 'Difícil';
+      case 7: return 'Muy difícil';
+      case 8: return 'Intenso';
+      case 9: return 'Muy intenso';
+      case 10: return 'Máximo';
+      default: return '';
+    }
+  }
 
   String get formattedDistance => (distanceMeters / 1000).toStringAsFixed(2);
 
@@ -129,7 +167,7 @@ class DatabaseService {
     final path = join(await getDatabasesPath(), 'tracker_deportivo.db');
     return await openDatabase(
       path,
-      version: 4,
+      version: 6,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE activities (
@@ -146,6 +184,9 @@ class DatabaseService {
             min_altitude REAL,
             points_count INTEGER NOT NULL,
             avg_cadence INTEGER,
+            perceived_effort INTEGER,
+            include_in_stats INTEGER DEFAULT 1,
+            is_favorite INTEGER DEFAULT 0,
             synced INTEGER DEFAULT 0
           )
         ''');
@@ -201,7 +242,50 @@ class DatabaseService {
             await db.execute('ALTER TABLE activities ADD COLUMN avg_cadence INTEGER');
           } catch (_) {}
         }
+        if (oldVersion < 5) {
+          try {
+            await db.execute('ALTER TABLE activities ADD COLUMN perceived_effort INTEGER');
+          } catch (_) {}
+        }
+        if (oldVersion < 6) {
+          try {
+            await db.execute('ALTER TABLE activities ADD COLUMN include_in_stats INTEGER DEFAULT 1');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE activities ADD COLUMN is_favorite INTEGER DEFAULT 0');
+          } catch (_) {}
+        }
       },
+    );
+  }
+
+  Future<void> updatePerceivedEffort(String activityId, int effort) async {
+    final db = await database;
+    await db.update(
+      'activities',
+      {'perceived_effort': effort},
+      where: 'id = ?',
+      whereArgs: [activityId],
+    );
+  }
+
+  Future<void> updateIncludeInStats(String activityId, bool include) async {
+    final db = await database;
+    await db.update(
+      'activities',
+      {'include_in_stats': include ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [activityId],
+    );
+  }
+
+  Future<void> updateFavorite(String activityId, bool favorite) async {
+    final db = await database;
+    await db.update(
+      'activities',
+      {'is_favorite': favorite ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [activityId],
     );
   }
 

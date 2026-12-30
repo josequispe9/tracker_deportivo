@@ -46,6 +46,9 @@ class SyncService {
               'max_altitude': activity.maxAltitude,
               'min_altitude': activity.minAltitude,
               'avg_cadence': activity.avgCadence,
+              'perceived_effort': activity.perceivedEffort,
+              'include_in_stats': activity.includeInStats,
+              'is_favorite': activity.isFavorite,
               'status': 'completed',
             });
 
