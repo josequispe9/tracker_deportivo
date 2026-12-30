@@ -263,6 +263,8 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                   _buildOverlayStat(activity.formattedDuration, ''),
                   Container(width: 1, height: 30, color: Colors.white24),
                   _buildOverlayStat(activity.currentPace, '/KM'),
+                  Container(width: 1, height: 30, color: Colors.white24),
+                  _buildOverlayStat(activity.cadence > 0 ? '${activity.cadence}' : '--', 'SPM'),
                 ],
               ),
             ),

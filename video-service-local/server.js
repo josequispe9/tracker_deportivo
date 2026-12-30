@@ -31,11 +31,18 @@ app.get('/health', (req, res) => {
 });
 
 app.post('/generate-video', async (req, res) => {
-  const { track_points, activity_type, activity_id } = req.body;
+  const { track_points, activity_type, activity_id, duration_seconds, distance_meters } = req.body;
 
   if (!track_points || track_points.length < 2) {
     return res.status(400).json({ error: 'Need at least 2 track points' });
   }
+
+  // Stats para el overlay
+  const stats = {
+    duration: duration_seconds || 0,
+    distance: distance_meters || 0,
+    type: activity_type || 'running'
+  };
 
   const videoId = uuidv4().slice(0, 8);
   const framesDir = path.join(OUTPUT_DIR, `frames_${videoId}`);
@@ -47,7 +54,7 @@ app.post('/generate-video', async (req, res) => {
     console.log(`Generating 3D video for ${track_points.length} points...`);
 
     // Generate frames with Puppeteer
-    await generateFrames(track_points, activity_type, framesDir, MAPBOX_TOKEN);
+    await generateFrames(track_points, activity_type, framesDir, MAPBOX_TOKEN, stats);
 
     // Compile video with FFmpeg
     console.log('Compiling video with FFmpeg...');
@@ -81,7 +88,7 @@ app.post('/generate-video', async (req, res) => {
   }
 });
 
-async function generateFrames(trackPoints, activityType, framesDir, mapboxToken) {
+async function generateFrames(trackPoints, activityType, framesDir, mapboxToken, stats = {}) {
   const browser = await puppeteer.launch({
     headless: 'new',
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu']
@@ -102,9 +109,10 @@ async function generateFrames(trackPoints, activityType, framesDir, mapboxToken)
     hiking: '#8B9A6B'
   };
   const lineColor = colors[activityType] || '#D4A84B';
+  const activityIcon = activityType === 'hiking' ? '🥾' : '🏃';
 
   // Create HTML with Mapbox GL JS
-  const html = generateMapHTML(trackPoints, centerLat, centerLon, lineColor, mapboxToken);
+  const html = generateMapHTML(trackPoints, centerLat, centerLon, lineColor, mapboxToken, stats, activityIcon);
 
   await page.setContent(html);
 
@@ -118,11 +126,13 @@ async function generateFrames(trackPoints, activityType, framesDir, mapboxToken)
 
   for (let frame = 0; frame < totalFrames; frame++) {
     const pointIndex = Math.min(frame * pointsPerFrame, trackPoints.length - 1);
+    const progress = (frame + 1) / totalFrames;
 
-    // Update the route progress
-    await page.evaluate((idx) => {
+    // Update the route progress and stats
+    await page.evaluate((idx, prog) => {
       window.updateRoute(idx);
-    }, pointIndex);
+      if (window.updateStats) window.updateStats(prog);
+    }, pointIndex, progress);
 
     await page.waitForTimeout(50);
 
@@ -144,8 +154,10 @@ async function generateFrames(trackPoints, activityType, framesDir, mapboxToken)
   await browser.close();
 }
 
-function generateMapHTML(trackPoints, centerLat, centerLon, lineColor, mapboxToken) {
+function generateMapHTML(trackPoints, centerLat, centerLon, lineColor, mapboxToken, stats = {}, activityIcon = '🏃') {
   const pointsJSON = JSON.stringify(trackPoints);
+  const totalDuration = stats.duration || 0;
+  const totalDistance = stats.distance || 0;
 
   return `
 <!DOCTYPE html>
@@ -155,18 +167,162 @@ function generateMapHTML(trackPoints, centerLat, centerLon, lineColor, mapboxTok
   <script src="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.js"></script>
   <link href="https://api.mapbox.com/mapbox-gl-js/v3.0.1/mapbox-gl.css" rel="stylesheet">
   <style>
-    body { margin: 0; padding: 0; }
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+    body { margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
     #map { width: 720px; height: 1280px; }
+
+    #stats-overlay {
+      position: absolute;
+      bottom: 40px;
+      left: 20px;
+      right: 20px;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(10px);
+      border-radius: 16px;
+      padding: 20px;
+      color: white;
+    }
+
+    .stats-header {
+      display: flex;
+      align-items: center;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(255,255,255,0.2);
+    }
+
+    .activity-icon {
+      font-size: 28px;
+      margin-right: 12px;
+    }
+
+    .activity-type {
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: ${lineColor};
+      font-weight: 600;
+    }
+
+    .stats-row {
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .stat {
+      text-align: center;
+      flex: 1;
+    }
+
+    .stat-value {
+      font-size: 32px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: rgba(255,255,255,0.6);
+      margin-top: 4px;
+    }
+
+    .stat-divider {
+      width: 1px;
+      background: rgba(255,255,255,0.2);
+      margin: 0 10px;
+    }
+
+    #branding {
+      position: absolute;
+      top: 30px;
+      left: 20px;
+      right: 20px;
+      display: flex;
+      align-items: center;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      background: ${lineColor};
+      border-radius: 50%;
+      margin-right: 10px;
+    }
+
+    .brand-text {
+      color: white;
+      font-size: 12px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+    }
   </style>
 </head>
 <body>
   <div id="map"></div>
+
+  <div id="branding">
+    <div class="brand-dot"></div>
+    <span class="brand-text">Tracker Deportivo</span>
+  </div>
+
+  <div id="stats-overlay">
+    <div class="stats-header">
+      <span class="activity-icon">${activityIcon}</span>
+      <span class="activity-type">${stats.type || 'running'}</span>
+    </div>
+    <div class="stats-row">
+      <div class="stat">
+        <div class="stat-value" id="distance">0.00</div>
+        <div class="stat-label">KM</div>
+      </div>
+      <div class="stat-divider"></div>
+      <div class="stat">
+        <div class="stat-value" id="duration">00:00</div>
+        <div class="stat-label">TIEMPO</div>
+      </div>
+      <div class="stat-divider"></div>
+      <div class="stat">
+        <div class="stat-value" id="pace">--:--</div>
+        <div class="stat-label">/KM</div>
+      </div>
+    </div>
+  </div>
+
   <script>
     mapboxgl.accessToken = '${mapboxToken}';
 
     const trackPoints = ${pointsJSON};
+    const totalDuration = ${totalDuration};
+    const totalDistance = ${totalDistance};
     let currentIndex = 0;
     window.mapLoaded = false;
+
+    // Update stats overlay
+    window.updateStats = function(progress) {
+      const currentDist = (totalDistance * progress) / 1000;
+      const currentTime = Math.floor(totalDuration * progress);
+
+      // Distance
+      document.getElementById('distance').textContent = currentDist.toFixed(2);
+
+      // Duration
+      const mins = Math.floor(currentTime / 60);
+      const secs = currentTime % 60;
+      document.getElementById('duration').textContent =
+        mins.toString().padStart(2, '0') + ':' + secs.toString().padStart(2, '0');
+
+      // Pace
+      if (currentDist > 0.01) {
+        const paceMinutes = (currentTime / 60) / currentDist;
+        const paceMins = Math.floor(paceMinutes);
+        const paceSecs = Math.round((paceMinutes - paceMins) * 60);
+        document.getElementById('pace').textContent =
+          paceMins + ':' + paceSecs.toString().padStart(2, '0');
+      }
+    };
 
     const map = new mapboxgl.Map({
       container: 'map',

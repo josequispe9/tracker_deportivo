@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tracker_deportivo/data/services/location_service.dart';
 import 'package:tracker_deportivo/data/services/database_service.dart';
+import 'package:tracker_deportivo/data/services/cadence_service.dart';
 import 'package:uuid/uuid.dart';
 
 enum ActivityStatus { idle, recording, paused, completed }
@@ -41,6 +42,7 @@ class ActivityState {
   final bool isAutoPaused;
   final bool autoPauseEnabled;
   final List<double> recentSpeeds; // Buffer para promedio móvil
+  final int cadence; // Pasos por minuto
 
   ActivityState({
     this.status = ActivityStatus.idle,
@@ -58,6 +60,7 @@ class ActivityState {
     this.isAutoPaused = false,
     this.autoPauseEnabled = true,
     this.recentSpeeds = const [],
+    this.cadence = 0,
   });
 
   // Pace actual suavizado en min/km (basado en velocidad promediada)
@@ -111,6 +114,7 @@ class ActivityState {
     bool? isAutoPaused,
     bool? autoPauseEnabled,
     List<double>? recentSpeeds,
+    int? cadence,
   }) {
     return ActivityState(
       status: status ?? this.status,
@@ -128,6 +132,7 @@ class ActivityState {
       isAutoPaused: isAutoPaused ?? this.isAutoPaused,
       autoPauseEnabled: autoPauseEnabled ?? this.autoPauseEnabled,
       recentSpeeds: recentSpeeds ?? this.recentSpeeds,
+      cadence: cadence ?? this.cadence,
     );
   }
 
@@ -169,14 +174,16 @@ class ActivityState {
 class ActivityNotifier extends StateNotifier<ActivityState> {
   final LocationService _locationService;
   final DatabaseService _databaseService;
+  final CadenceService _cadenceService;
   StreamSubscription<TrackPoint>? _trackSubscription;
+  StreamSubscription<int>? _cadenceSubscription;
   Timer? _durationTimer;
   DateTime? _startTime;
   Duration _pausedDuration = Duration.zero;
   DateTime? _pauseStartTime;
   DateTime? _autoPauseStartTime;
 
-  ActivityNotifier(this._locationService, this._databaseService) : super(ActivityState());
+  ActivityNotifier(this._locationService, this._databaseService, this._cadenceService) : super(ActivityState());
 
   void toggleAutoPause() {
     state = state.copyWith(autoPauseEnabled: !state.autoPauseEnabled);
@@ -196,8 +203,14 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
       );
 
       await _locationService.startTracking(activityType: type);
+      _cadenceService.startTracking();
       _startTime = DateTime.now();
       _pausedDuration = Duration.zero;
+
+      // Escuchar cadencia
+      _cadenceSubscription = _cadenceService.cadenceStream.listen((cadence) {
+        state = state.copyWith(cadence: cadence);
+      });
 
       _trackSubscription = _locationService.positionStream.listen(
         (point) {
@@ -306,6 +319,7 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
 
     _pauseStartTime = DateTime.now();
     await _locationService.stopTracking();
+    _cadenceService.stopTracking();
     state = state.copyWith(status: ActivityStatus.paused);
   }
 
@@ -318,6 +332,7 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
     }
 
     await _locationService.startTracking(activityType: state.activityType);
+    _cadenceService.startTracking();
 
     _trackSubscription = _locationService.positionStream.listen(
       (point) {
@@ -359,14 +374,18 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
 
   Future<void> stopActivity() async {
     await _locationService.stopTracking();
+    _cadenceService.stopTracking();
     _trackSubscription?.cancel();
+    _cadenceSubscription?.cancel();
     _durationTimer?.cancel();
     state = state.copyWith(status: ActivityStatus.completed);
   }
 
   Future<void> resetActivity() async {
     await _locationService.stopTracking();
+    _cadenceService.stopTracking();
     _trackSubscription?.cancel();
+    _cadenceSubscription?.cancel();
     _durationTimer?.cancel();
     _startTime = null;
     _pausedDuration = Duration.zero;
@@ -460,5 +479,6 @@ final databaseServiceProvider = Provider<DatabaseService>((ref) {
 final activityProvider = StateNotifierProvider<ActivityNotifier, ActivityState>((ref) {
   final locationService = ref.watch(locationServiceProvider);
   final databaseService = ref.watch(databaseServiceProvider);
-  return ActivityNotifier(locationService, databaseService);
+  final cadenceService = ref.watch(cadenceServiceProvider);
+  return ActivityNotifier(locationService, databaseService, cadenceService);
 });

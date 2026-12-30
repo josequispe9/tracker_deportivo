@@ -22,6 +22,7 @@ dependencies:
   # Location & GPS
   geolocator: ^11.0.0
   wakelock_plus: ^1.1.0
+  sensors_plus: ^4.0.0
 
   # Local Database (SQLite)
   sqflite: ^2.3.0

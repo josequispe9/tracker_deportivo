@@ -80,6 +80,8 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
         trackPoints: widget.trackPoints,
         activityType: widget.activity.type,
         activityId: widget.activity.id,
+        durationSeconds: widget.activity.durationSeconds,
+        distanceMeters: widget.activity.distanceMeters,
       );
 
       if (!result.success || result.videoUrl == null) {

@@ -18,6 +18,8 @@ class VideoService {
     required List<TrackPoint> trackPoints,
     required String activityType,
     required String activityId,
+    int? durationSeconds,
+    double? distanceMeters,
   }) async {
     final body = jsonEncode({
       'track_points': trackPoints.map((p) => {
@@ -26,6 +28,8 @@ class VideoService {
       }).toList(),
       'activity_type': activityType,
       'activity_id': activityId,
+      'duration_seconds': durationSeconds,
+      'distance_meters': distanceMeters,
     });
 
     // Try local 3D renderer first
