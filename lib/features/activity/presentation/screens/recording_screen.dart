@@ -257,7 +257,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                   Container(width: 1, height: 30, color: Colors.white24),
                   _buildOverlayStat(activity.formattedDuration, ''),
                   Container(width: 1, height: 30, color: Colors.white24),
-                  _buildOverlayStat(activity.formattedPace, '/KM'),
+                  _buildOverlayStat(activity.currentPace, '/KM'),
                 ],
               ),
             ),

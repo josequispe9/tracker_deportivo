@@ -183,8 +183,12 @@ class DatabaseService {
           ''');
         }
         if (oldVersion < 3) {
-          await db.execute('ALTER TABLE activities ADD COLUMN title TEXT');
-          await db.execute('ALTER TABLE activities ADD COLUMN description TEXT');
+          try {
+            await db.execute('ALTER TABLE activities ADD COLUMN title TEXT');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE activities ADD COLUMN description TEXT');
+          } catch (_) {}
         }
       },
     );

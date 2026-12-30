@@ -34,15 +34,18 @@ class SyncService {
           // Upload activity
           await _supabase.from('activities').insert({
             'id': activity.id,
+            'local_id': activity.id,
             'type': activity.type,
+            'title': activity.title,
+            'description': activity.description,
             'start_time': activity.startTime.toIso8601String(),
             'end_time': activity.endTime.toIso8601String(),
             'duration_seconds': activity.durationSeconds,
             'distance_meters': activity.distanceMeters,
-            'avg_speed': activity.avgSpeed,
+            'avg_speed_mps': activity.avgSpeed,
             'max_altitude': activity.maxAltitude,
             'min_altitude': activity.minAltitude,
-            'points_count': activity.pointsCount,
+            'status': 'completed',
           });
 
           // Upload track points in batches

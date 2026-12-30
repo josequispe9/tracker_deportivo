@@ -16,6 +16,7 @@ if (!MAPBOX_TOKEN) {
   process.exit(1);
 }
 const PORT = process.env.PORT || 3001;
+const PUBLIC_URL = process.env.PUBLIC_URL || null;
 const OUTPUT_DIR = path.join(__dirname, 'output');
 
 if (!fs.existsSync(OUTPUT_DIR)) {
@@ -58,7 +59,13 @@ app.post('/generate-video', async (req, res) => {
     // Cleanup frames
     fs.rmSync(framesDir, { recursive: true, force: true });
 
-    const videoUrl = `http://localhost:${PORT}/videos/${path.basename(videoPath)}`;
+    // Use PUBLIC_URL, or detect from request headers (ngrok sets x-forwarded-host)
+    const baseUrl = PUBLIC_URL ||
+      (req.headers['x-forwarded-proto'] && req.headers['x-forwarded-host']
+        ? `${req.headers['x-forwarded-proto']}://${req.headers['x-forwarded-host']}`
+        : `http://localhost:${PORT}`);
+
+    const videoUrl = `${baseUrl}/videos/${path.basename(videoPath)}`;
 
     console.log(`Video generated: ${videoUrl}`);
     res.json({

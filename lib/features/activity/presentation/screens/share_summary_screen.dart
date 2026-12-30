@@ -1,11 +1,12 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
-import 'package:image_gallery_saver/image_gallery_saver.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:saver_gallery/saver_gallery.dart';
 import 'package:tracker_deportivo/data/services/database_service.dart';
 import 'package:tracker_deportivo/data/services/location_service.dart';
 import 'package:tracker_deportivo/data/services/video_service.dart';
@@ -33,21 +34,6 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
     setState(() => _saving = true);
 
     try {
-      // Request permission
-      final status = await Permission.photos.request();
-      if (!status.isGranted) {
-        final storageStatus = await Permission.storage.request();
-        if (!storageStatus.isGranted) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Permiso denegado'), backgroundColor: Colors.red),
-            );
-          }
-          setState(() => _saving = false);
-          return;
-        }
-      }
-
       // Capture widget as image
       final boundary = _repaintKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
       final image = await boundary.toImage(pixelRatio: 3.0);
@@ -55,21 +41,22 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
       final bytes = byteData!.buffer.asUint8List();
 
       // Save to gallery
-      final result = await ImageGallerySaver.saveImage(
+      final result = await SaverGallery.saveImage(
         Uint8List.fromList(bytes),
-        quality: 100,
-        name: 'tracker_${widget.activity.type}_${DateTime.now().millisecondsSinceEpoch}',
+        fileName: 'tracker_${widget.activity.type}_${DateTime.now().millisecondsSinceEpoch}.png',
+        androidRelativePath: 'Pictures/Tracker Deportivo',
+        skipIfExists: false,
       );
 
       if (mounted) {
-        if (result['isSuccess'] == true) {
+        if (result.isSuccess) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Guardado en galería'), backgroundColor: Color(0xFF8B9A6B)),
           );
           Navigator.of(context).pop();
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Error al guardar'), backgroundColor: Colors.red),
+            SnackBar(content: Text('Error: ${result.errorMessage}'), backgroundColor: Colors.red),
           );
         }
       }
@@ -88,21 +75,6 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
     setState(() => _generatingVideo = true);
 
     try {
-      // Request permission
-      final status = await Permission.photos.request();
-      if (!status.isGranted) {
-        final storageStatus = await Permission.storage.request();
-        if (!storageStatus.isGranted) {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Permiso denegado'), backgroundColor: Colors.red),
-            );
-          }
-          setState(() => _generatingVideo = false);
-          return;
-        }
-      }
-
       final videoService = VideoService();
       final result = await videoService.generateVideo(
         trackPoints: widget.trackPoints,
@@ -120,7 +92,7 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
         return;
       }
 
-      // Download and save video to gallery
+      // Download video
       final response = await http.get(Uri.parse(result.videoUrl!));
       if (response.statusCode != 200) {
         if (mounted) {
@@ -132,20 +104,31 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
         return;
       }
 
-      final saveResult = await ImageGallerySaver.saveImage(
-        Uint8List.fromList(response.bodyBytes),
-        quality: 100,
-        name: 'tracker_${widget.activity.type}_${DateTime.now().millisecondsSinceEpoch}.mp4',
+      // Save to temp file first, then to gallery
+      final tempDir = await getTemporaryDirectory();
+      final fileName = 'tracker_${widget.activity.type}_${DateTime.now().millisecondsSinceEpoch}.mp4';
+      final tempFile = File('${tempDir.path}/$fileName');
+      await tempFile.writeAsBytes(response.bodyBytes);
+
+      // Save to gallery using saveFile for videos
+      final saveResult = await SaverGallery.saveFile(
+        filePath: tempFile.path,
+        fileName: fileName,
+        androidRelativePath: 'Movies/Tracker Deportivo',
+        skipIfExists: false,
       );
 
+      // Cleanup temp file
+      await tempFile.delete();
+
       if (mounted) {
-        if (saveResult['isSuccess'] == true) {
+        if (saveResult.isSuccess) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Video guardado en galería'), backgroundColor: Color(0xFF8B9A6B)),
           );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Error guardando video'), backgroundColor: Colors.red),
+            SnackBar(content: Text('Error: ${saveResult.errorMessage}'), backgroundColor: Colors.red),
           );
         }
       }

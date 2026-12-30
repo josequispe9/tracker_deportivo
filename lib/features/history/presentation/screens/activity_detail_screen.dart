@@ -5,6 +5,7 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Size;
 import 'package:tracker_deportivo/data/services/database_service.dart';
 import 'package:tracker_deportivo/data/services/location_service.dart';
 import 'package:tracker_deportivo/features/activity/presentation/providers/activity_provider.dart';
+import 'package:tracker_deportivo/features/activity/presentation/screens/share_summary_screen.dart';
 
 class ActivityDetailScreen extends ConsumerStatefulWidget {
   final ActivityRecord activity;
@@ -37,6 +38,23 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
       _splits = splits;
       _loading = false;
     });
+  }
+
+  void _openShareScreen() {
+    if (_trackPoints.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No hay datos de ruta'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => ShareSummaryScreen(
+          activity: widget.activity,
+          trackPoints: _trackPoints,
+        ),
+      ),
+    );
   }
 
   void _onMapCreated(MapboxMap mapboxMap) async {
@@ -168,6 +186,15 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(color: _is3DEnabled ? const Color(0xFFD4A84B) : const Color(0xFF2A2A26), borderRadius: BorderRadius.circular(6)),
                       child: Text('3D', style: TextStyle(color: _is3DEnabled ? const Color(0xFF131311) : const Color(0xFFD4A84B), fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: _openShareScreen,
+                    child: Container(
+                      width: 44, height: 44,
+                      decoration: BoxDecoration(color: const Color(0xFF8B9A6B), borderRadius: BorderRadius.circular(6)),
+                      child: const Icon(Icons.share, color: Colors.white, size: 20),
                     ),
                   ),
                 ],

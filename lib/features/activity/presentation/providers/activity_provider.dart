@@ -32,6 +32,7 @@ class ActivityState {
   final Duration duration;
   final double distanceMeters;
   final double? currentSpeed;
+  final double? smoothedSpeed; // Promedio móvil de velocidad
   final double? currentAltitude;
   final double? accuracy;
   final String? errorMessage;
@@ -39,6 +40,7 @@ class ActivityState {
   final double lastSplitDistance;
   final bool isAutoPaused;
   final bool autoPauseEnabled;
+  final List<double> recentSpeeds; // Buffer para promedio móvil
 
   ActivityState({
     this.status = ActivityStatus.idle,
@@ -47,6 +49,7 @@ class ActivityState {
     this.duration = Duration.zero,
     this.distanceMeters = 0,
     this.currentSpeed,
+    this.smoothedSpeed,
     this.currentAltitude,
     this.accuracy,
     this.errorMessage,
@@ -54,7 +57,18 @@ class ActivityState {
     this.lastSplitDistance = 0,
     this.isAutoPaused = false,
     this.autoPauseEnabled = true,
+    this.recentSpeeds = const [],
   });
+
+  // Pace actual suavizado en min/km (basado en velocidad promediada)
+  String get currentPace {
+    final speed = smoothedSpeed ?? currentSpeed;
+    if (speed == null || speed < 0.3) return '--:--'; // < 1 km/h
+    final paceMinutes = 1000 / 60 / speed; // min/km
+    final mins = paceMinutes.floor();
+    final secs = ((paceMinutes - mins) * 60).round();
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
 
   // Pace actual en min/km
   double? get paceMinPerKm {
@@ -88,6 +102,7 @@ class ActivityState {
     Duration? duration,
     double? distanceMeters,
     double? currentSpeed,
+    double? smoothedSpeed,
     double? currentAltitude,
     double? accuracy,
     String? errorMessage,
@@ -95,6 +110,7 @@ class ActivityState {
     double? lastSplitDistance,
     bool? isAutoPaused,
     bool? autoPauseEnabled,
+    List<double>? recentSpeeds,
   }) {
     return ActivityState(
       status: status ?? this.status,
@@ -103,6 +119,7 @@ class ActivityState {
       duration: duration ?? this.duration,
       distanceMeters: distanceMeters ?? this.distanceMeters,
       currentSpeed: currentSpeed ?? this.currentSpeed,
+      smoothedSpeed: smoothedSpeed ?? this.smoothedSpeed,
       currentAltitude: currentAltitude ?? this.currentAltitude,
       accuracy: accuracy ?? this.accuracy,
       errorMessage: errorMessage,
@@ -110,6 +127,7 @@ class ActivityState {
       lastSplitDistance: lastSplitDistance ?? this.lastSplitDistance,
       isAutoPaused: isAutoPaused ?? this.isAutoPaused,
       autoPauseEnabled: autoPauseEnabled ?? this.autoPauseEnabled,
+      recentSpeeds: recentSpeeds ?? this.recentSpeeds,
     );
   }
 
@@ -228,15 +246,43 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
             }
           }
 
+          // Calcular velocidad suavizada con filtrado y ponderación por precisión
+          final newRecentSpeeds = [...state.recentSpeeds];
+
+          // Límites de velocidad por actividad (m/s)
+          final maxSpeed = state.activityType == 'running' ? 7.0  // 25 km/h
+                         : state.activityType == 'hiking' ? 3.0   // 11 km/h
+                         : 5.0; // default
+
+          // Solo aceptar lecturas válidas:
+          // - Velocidad > 0 y < máximo plausible
+          // - Precisión GPS < 20 metros (buena señal)
+          final speed = point.speed;
+          final accuracy = point.accuracy ?? 50.0;
+
+          if (speed != null && speed > 0.3 && speed < maxSpeed && accuracy < 25) {
+            newRecentSpeeds.add(speed);
+            if (newRecentSpeeds.length > 15) {
+              newRecentSpeeds.removeAt(0);
+            }
+          }
+
+          // Promedio móvil, mantener último valor si no hay datos válidos
+          final smoothed = newRecentSpeeds.isNotEmpty
+              ? newRecentSpeeds.reduce((a, b) => a + b) / newRecentSpeeds.length
+              : state.smoothedSpeed;
+
           state = state.copyWith(
             trackPoints: newPoints,
             distanceMeters: newDistance,
             currentSpeed: point.speed,
+            smoothedSpeed: smoothed,
             currentAltitude: point.altitude,
             accuracy: point.accuracy,
             splits: newSplits,
             lastSplitDistance: newLastSplitDistance,
             isAutoPaused: newAutoPaused,
+            recentSpeeds: newRecentSpeeds,
           );
         },
         onError: (error) {
@@ -281,12 +327,32 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
         final newPoints = [...state.trackPoints, point];
         final newDistance = _calculateTotalDistance(newPoints);
 
+        // Calcular velocidad suavizada con filtrado de outliers
+        final newRecentSpeeds = [...state.recentSpeeds];
+        final maxSpeed = state.activityType == 'running' ? 7.0
+                       : state.activityType == 'hiking' ? 3.0
+                       : 5.0;
+        final speed = point.speed;
+        final accuracy = point.accuracy ?? 50.0;
+
+        if (speed != null && speed > 0.3 && speed < maxSpeed && accuracy < 25) {
+          newRecentSpeeds.add(speed);
+          if (newRecentSpeeds.length > 15) {
+            newRecentSpeeds.removeAt(0);
+          }
+        }
+        final smoothed = newRecentSpeeds.isNotEmpty
+            ? newRecentSpeeds.reduce((a, b) => a + b) / newRecentSpeeds.length
+            : state.smoothedSpeed;
+
         state = state.copyWith(
           trackPoints: newPoints,
           distanceMeters: newDistance,
           currentSpeed: point.speed,
+          smoothedSpeed: smoothed,
           currentAltitude: point.altitude,
           accuracy: point.accuracy,
+          recentSpeeds: newRecentSpeeds,
         );
       },
     );
