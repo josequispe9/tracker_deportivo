@@ -20,6 +20,7 @@ class ActivityDetailScreen extends ConsumerStatefulWidget {
 class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
   List<TrackPoint> _trackPoints = [];
   List<SplitRecord> _splits = [];
+  List<PersonalRecord> _records = [];
   bool _loading = true;
   MapboxMap? _mapboxMap;
   bool _is3DEnabled = true;
@@ -34,9 +35,11 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
     final db = ref.read(databaseServiceProvider);
     final points = await db.getTrackPoints(widget.activity.id);
     final splits = await db.getSplits(widget.activity.id);
+    final records = await db.getRecordsForActivity(widget.activity.id);
     setState(() {
       _trackPoints = points;
       _splits = splits;
+      _records = records;
       _loading = false;
     });
   }
@@ -252,6 +255,13 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                           const Divider(color: Color(0xFF3D3D36), height: 1),
                           const SizedBox(height: 16),
                         ],
+                        // Records medals
+                        if (_records.isNotEmpty) ...[
+                          _buildRecordsMedals(),
+                          const SizedBox(height: 16),
+                          const Divider(color: Color(0xFF3D3D36), height: 1),
+                          const SizedBox(height: 16),
+                        ],
                         Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
                           _buildStat('DISTANCIA', activity.formattedDistance, 'KM'),
                           Container(width: 1, height: 40, color: const Color(0xFF3D3D36)),
@@ -390,6 +400,61 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
           Text(value, style: const TextStyle(fontSize: 11, color: Color(0xFFE8E4DB), fontFamily: 'monospace')),
         ],
       ),
+    );
+  }
+
+  Widget _buildRecordsMedals() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: const [
+            Icon(Icons.emoji_events, color: Color(0xFFFFD700), size: 18),
+            SizedBox(width: 8),
+            Text('RÉCORDS EN ESTA ACTIVIDAD', style: TextStyle(fontSize: 10, color: Color(0xFFD4A84B), letterSpacing: 1, fontWeight: FontWeight.w600)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _records.map((record) {
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFFFD700), Color(0xFFDAA520)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFFFD700).withOpacity(0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.star, color: Colors.white, size: 14),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${record.formattedDistance} - ${record.formattedTime}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }).toList(),
+        ),
+      ],
     );
   }
 

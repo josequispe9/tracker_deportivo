@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tracker_deportivo/data/services/database_service.dart';
 import 'package:tracker_deportivo/features/activity/presentation/providers/activity_provider.dart';
+import 'package:tracker_deportivo/features/stats/presentation/screens/records_screen.dart';
 
 class StatsScreen extends ConsumerStatefulWidget {
   const StatsScreen({super.key});
@@ -192,12 +193,44 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                       ),
                       const SizedBox(height: 24),
 
-                      // Records
+                      // Records summary
                       _buildSectionTitle('RECORDS PERSONALES'),
                       const SizedBox(height: 12),
                       _buildRecordRow('Carrera más larga', '${(_longestRun / 1000).toStringAsFixed(2)} km'),
                       _buildRecordRow('Pace más rápido', _fastestPace > 0 ? _formatPace(_fastestPace) : '--:--'),
                       _buildRecordRow('Actividad más larga', _formatDuration(_longestDuration)),
+                      const SizedBox(height: 16),
+
+                      // Button to open detailed records
+                      GestureDetector(
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const RecordsScreen()),
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2A2A26),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFD4A84B)),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: const [
+                              Icon(Icons.emoji_events, color: Color(0xFFD4A84B), size: 20),
+                              SizedBox(width: 12),
+                              Text(
+                                'VER MEJORES TIEMPOS POR DISTANCIA',
+                                style: TextStyle(
+                                  color: Color(0xFFD4A84B),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 1,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
 
                       const SizedBox(height: 40),
                     ],

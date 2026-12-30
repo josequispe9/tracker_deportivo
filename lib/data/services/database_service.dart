@@ -154,6 +154,44 @@ class SplitRecord {
   }
 }
 
+class PersonalRecord {
+  final int id;
+  final int distanceMeters;
+  final int timeSeconds;
+  final String activityId;
+  final DateTime achievedAt;
+
+  PersonalRecord({
+    required this.id,
+    required this.distanceMeters,
+    required this.timeSeconds,
+    required this.activityId,
+    required this.achievedAt,
+  });
+
+  String get formattedTime {
+    final hours = timeSeconds ~/ 3600;
+    final mins = (timeSeconds % 3600) ~/ 60;
+    final secs = timeSeconds % 60;
+    if (hours > 0) {
+      return '$hours:${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+    }
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
+
+  String get formattedDistance {
+    if (distanceMeters >= 1000) {
+      final km = distanceMeters / 1000;
+      if (distanceMeters == 21097) return '21.1K';
+      if (distanceMeters == 42195) return '42.2K';
+      return '${km.toStringAsFixed(km == km.roundToDouble() ? 0 : 1)}K';
+    }
+    return '${distanceMeters}m';
+  }
+
+  static const distances = [100, 400, 1000, 2000, 5000, 10000, 15000, 21097, 30000, 42195];
+}
+
 class DatabaseService {
   static Database? _database;
 
@@ -167,7 +205,7 @@ class DatabaseService {
     final path = join(await getDatabasesPath(), 'tracker_deportivo.db');
     return await openDatabase(
       path,
-      version: 6,
+      version: 7,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE activities (
@@ -216,6 +254,17 @@ class DatabaseService {
             FOREIGN KEY (activity_id) REFERENCES activities (id)
           )
         ''');
+
+        await db.execute('''
+          CREATE TABLE personal_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            distance_meters INTEGER NOT NULL,
+            time_seconds INTEGER NOT NULL,
+            activity_id TEXT NOT NULL,
+            achieved_at TEXT NOT NULL,
+            FOREIGN KEY (activity_id) REFERENCES activities (id)
+          )
+        ''');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -254,6 +303,18 @@ class DatabaseService {
           try {
             await db.execute('ALTER TABLE activities ADD COLUMN is_favorite INTEGER DEFAULT 0');
           } catch (_) {}
+        }
+        if (oldVersion < 7) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS personal_records (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              distance_meters INTEGER NOT NULL,
+              time_seconds INTEGER NOT NULL,
+              activity_id TEXT NOT NULL,
+              achieved_at TEXT NOT NULL,
+              FOREIGN KEY (activity_id) REFERENCES activities (id)
+            )
+          ''');
         }
       },
     );
@@ -363,8 +424,171 @@ class DatabaseService {
 
   Future<void> deleteActivity(String id) async {
     final db = await database;
+    await db.delete('personal_records', where: 'activity_id = ?', whereArgs: [id]);
     await db.delete('splits', where: 'activity_id = ?', whereArgs: [id]);
     await db.delete('track_points', where: 'activity_id = ?', whereArgs: [id]);
     await db.delete('activities', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<Map<int, List<PersonalRecord>>> getPersonalRecords() async {
+    final db = await database;
+    final result = <int, List<PersonalRecord>>{};
+
+    for (final distance in PersonalRecord.distances) {
+      final maps = await db.query(
+        'personal_records',
+        where: 'distance_meters = ?',
+        whereArgs: [distance],
+        orderBy: 'time_seconds ASC',
+        limit: 3,
+      );
+      result[distance] = maps.map((map) => PersonalRecord(
+        id: map['id'] as int,
+        distanceMeters: map['distance_meters'] as int,
+        timeSeconds: map['time_seconds'] as int,
+        activityId: map['activity_id'] as String,
+        achievedAt: DateTime.parse(map['achieved_at'] as String),
+      )).toList();
+    }
+    return result;
+  }
+
+  Future<List<PersonalRecord>> getRecordsForActivity(String activityId) async {
+    final db = await database;
+    final maps = await db.query(
+      'personal_records',
+      where: 'activity_id = ?',
+      whereArgs: [activityId],
+    );
+    return maps.map((map) => PersonalRecord(
+      id: map['id'] as int,
+      distanceMeters: map['distance_meters'] as int,
+      timeSeconds: map['time_seconds'] as int,
+      activityId: map['activity_id'] as String,
+      achievedAt: DateTime.parse(map['achieved_at'] as String),
+    )).toList();
+  }
+
+  Future<List<int>> checkAndSaveRecords(String activityId, List<TrackPoint> points, DateTime activityDate) async {
+    if (points.length < 2) return [];
+
+    final db = await database;
+    final newRecords = <int>[];
+
+    for (final targetDistance in PersonalRecord.distances) {
+      final time = _calculateBestTimeForDistance(points, targetDistance);
+      if (time == null) continue;
+
+      // Get current records for this distance
+      final existing = await db.query(
+        'personal_records',
+        where: 'distance_meters = ?',
+        whereArgs: [targetDistance],
+        orderBy: 'time_seconds ASC',
+        limit: 3,
+      );
+
+      // Check if this is a top 3 time
+      bool isRecord = existing.length < 3;
+      if (!isRecord && existing.isNotEmpty) {
+        final worstTime = existing.last['time_seconds'] as int;
+        isRecord = time < worstTime;
+      }
+
+      if (isRecord) {
+        await db.insert('personal_records', {
+          'distance_meters': targetDistance,
+          'time_seconds': time,
+          'activity_id': activityId,
+          'achieved_at': activityDate.toIso8601String(),
+        });
+        newRecords.add(targetDistance);
+
+        // Keep only top 3
+        if (existing.length >= 3) {
+          final allRecords = await db.query(
+            'personal_records',
+            where: 'distance_meters = ?',
+            whereArgs: [targetDistance],
+            orderBy: 'time_seconds ASC',
+          );
+          if (allRecords.length > 3) {
+            for (int i = 3; i < allRecords.length; i++) {
+              await db.delete('personal_records', where: 'id = ?', whereArgs: [allRecords[i]['id']]);
+            }
+          }
+        }
+      }
+    }
+    return newRecords;
+  }
+
+  int? _calculateBestTimeForDistance(List<TrackPoint> points, int targetMeters) {
+    if (points.length < 2) return null;
+
+    int? bestTime;
+
+    for (int start = 0; start < points.length - 1; start++) {
+      double distance = 0;
+
+      for (int end = start + 1; end < points.length; end++) {
+        distance += _haversine(points[end - 1], points[end]);
+
+        if (distance >= targetMeters) {
+          final time = points[end].timestamp.difference(points[start].timestamp).inSeconds;
+          if (bestTime == null || time < bestTime) {
+            bestTime = time;
+          }
+          break;
+        }
+      }
+    }
+    return bestTime;
+  }
+
+  double _haversine(TrackPoint p1, TrackPoint p2) {
+    const r = 6371000.0; // Earth radius in meters
+    final dLat = _toRad(p2.latitude - p1.latitude);
+    final dLon = _toRad(p2.longitude - p1.longitude);
+    final a = _sin(dLat / 2) * _sin(dLat / 2) +
+        _cos(_toRad(p1.latitude)) * _cos(_toRad(p2.latitude)) * _sin(dLon / 2) * _sin(dLon / 2);
+    return r * 2 * _atan2(_sqrt(a), _sqrt(1 - a));
+  }
+
+  double _toRad(double deg) => deg * 3.141592653589793 / 180;
+  double _sin(double x) => _taylor(x, true);
+  double _cos(double x) => _taylor(x, false);
+  double _sqrt(double x) {
+    if (x <= 0) return 0;
+    double guess = x / 2;
+    for (int i = 0; i < 10; i++) {
+      guess = (guess + x / guess) / 2;
+    }
+    return guess;
+  }
+  double _atan2(double y, double x) {
+    if (x > 0) return _atan(y / x);
+    if (x < 0 && y >= 0) return _atan(y / x) + 3.141592653589793;
+    if (x < 0 && y < 0) return _atan(y / x) - 3.141592653589793;
+    if (x == 0 && y > 0) return 3.141592653589793 / 2;
+    if (x == 0 && y < 0) return -3.141592653589793 / 2;
+    return 0;
+  }
+  double _atan(double x) {
+    double result = 0, term = x;
+    for (int n = 0; n < 20; n++) {
+      result += (n % 2 == 0 ? 1 : -1) * term / (2 * n + 1);
+      term *= x * x;
+    }
+    return result;
+  }
+  double _taylor(double x, bool isSin) {
+    x = x % (2 * 3.141592653589793);
+    double result = isSin ? x : 1, term = isSin ? x : 1;
+    for (int n = 1; n < 15; n++) {
+      term *= -x * x / ((2 * n + (isSin ? 0 : -1)) * (2 * n + (isSin ? 1 : 0)));
+      result += term;
+    }
+    return result;
   }
 }

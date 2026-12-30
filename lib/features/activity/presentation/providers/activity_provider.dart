@@ -441,6 +441,10 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
       )).toList();
 
       await _databaseService.saveActivity(activity, state.trackPoints, splits: splits);
+
+      // Check for personal records
+      await _databaseService.checkAndSaveRecords(activity.id, state.trackPoints, activity.startTime);
+
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Error guardando: $e');
