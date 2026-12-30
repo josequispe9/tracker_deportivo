@@ -138,10 +138,7 @@ class ActivityState {
   double get distanceKm => distanceMeters / 1000;
 
   String get formattedDistance {
-    if (distanceKm >= 1) {
-      return distanceKm.toStringAsFixed(2);
-    }
-    return (distanceMeters / 100).toStringAsFixed(0);
+    return distanceKm.toStringAsFixed(2);
   }
 
   String get formattedDuration {

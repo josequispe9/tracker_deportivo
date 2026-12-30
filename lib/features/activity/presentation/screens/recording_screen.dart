@@ -41,6 +41,11 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     _polylineManager = await mapboxMap.annotations.createPolylineAnnotationManager();
     _pointManager = await mapboxMap.annotations.createPointAnnotationManager();
 
+    // Ocultar ornamentos del mapa
+    await mapboxMap.scaleBar.updateSettings(ScaleBarSettings(enabled: false));
+    await mapboxMap.logo.updateSettings(LogoSettings(enabled: false));
+    await mapboxMap.attribution.updateSettings(AttributionSettings(enabled: false));
+
     if (_is3DEnabled) await _enable3DTerrain();
 
     final locationService = ref.read(locationServiceProvider);
