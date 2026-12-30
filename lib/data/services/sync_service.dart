@@ -1,6 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tracker_deportivo/data/services/database_service.dart';
-import 'package:tracker_deportivo/data/services/location_service.dart';
 
 class SyncService {
   final SupabaseClient _supabase;

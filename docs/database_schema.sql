@@ -46,6 +46,9 @@ CREATE TABLE activities (
     max_altitude DOUBLE PRECISION,
     min_altitude DOUBLE PRECISION,
 
+    -- Cadence (steps per minute)
+    avg_cadence INTEGER,
+
     -- Bounding box (for quick map queries)
     bounds_north DOUBLE PRECISION,
     bounds_south DOUBLE PRECISION,
@@ -156,23 +159,16 @@ CREATE TRIGGER trigger_set_media_location
     EXECUTE FUNCTION set_track_point_location();
 
 -- =============================================================================
--- ACTIVITY SPLITS (km/mile splits for analysis)
+-- SPLITS (time per kilometer)
 -- =============================================================================
-CREATE TABLE activity_splits (
+CREATE TABLE splits (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     activity_id UUID NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
-
-    split_number INTEGER NOT NULL,       -- 1, 2, 3...
-    distance_meters DOUBLE PRECISION NOT NULL,  -- Usually 1000 (1km)
-    duration_seconds INTEGER NOT NULL,
-    avg_pace_spkm DOUBLE PRECISION,
-    elevation_change DOUBLE PRECISION,
-
-    start_time TIMESTAMPTZ NOT NULL,
-    end_time TIMESTAMPTZ NOT NULL
+    km_number INTEGER NOT NULL,          -- 1, 2, 3...
+    time_seconds INTEGER NOT NULL        -- Time to complete this km
 );
 
-CREATE INDEX idx_activity_splits_activity_id ON activity_splits(activity_id);
+CREATE INDEX idx_splits_activity_id ON splits(activity_id);
 
 -- =============================================================================
 -- VIEWS FOR ANALYTICS

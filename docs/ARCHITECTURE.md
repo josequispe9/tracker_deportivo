@@ -4,75 +4,86 @@
 
 App de tracking personal para running, hiking y trekking. Enfocada en:
 - Registro preciso de actividades con GPS
-- Captura de fotos/videos geoetiquetados
-- Visualización en mapas 2D/3D
-- Generación de contenido para compartir en redes
-- Funcionamiento offline-first
+- Cadencia (SPM) con acelerómetro
+- Visualizacion en mapas 3D con Mapbox
+- Generacion de video animado con ruta
+- Sincronizacion con Supabase
 
-## Stack Técnico
+## Stack Tecnico
 
-| Componente | Tecnología |
+| Componente | Tecnologia |
 |------------|------------|
-| Framework | Flutter 3.x |
-| State Management | Riverpod + Generators |
+| Framework | Flutter 3.22.0 |
+| State Management | Riverpod |
 | Navigation | GoRouter |
-| Maps | flutter_map (OpenStreetMap) |
-| GPS Tracking | geolocator + flutter_background_geolocation |
-| Local DB | Isar |
-| Media | camera + photo_manager |
+| Maps | Mapbox GL (mapbox_maps_flutter 2.3.0) |
+| GPS Tracking | geolocator |
+| Cadence | sensors_plus (accelerometer) |
+| Local DB | SQLite (sqflite) |
+| Remote DB | Supabase PostgreSQL |
+| Video | Node.js + Puppeteer + FFmpeg |
 
 ## Estructura de Carpetas
 
 ```
 lib/
-├── core/                    # Código compartido
-│   ├── constants/           # Constantes de la app
-│   ├── theme/               # Tema y estilos
-│   ├── utils/               # Utilidades generales
-│   └── extensions/          # Extensions de Dart
+├── core/
+│   ├── constants/
+│   │   ├── secrets.dart         # Tokens (gitignored)
+│   │   └── supabase_config.dart # Supabase setup
+│   ├── theme/
+│   │   ├── app_colors.dart      # Paleta de colores
+│   │   └── app_theme.dart       # ThemeData
+│   └── router/
+│       └── app_router.dart      # GoRouter config
 │
-├── features/                # Features por dominio
-│   ├── activity/            # Feature principal de actividades
-│   │   ├── data/
-│   │   │   ├── datasources/ # Fuentes de datos (local/remote)
-│   │   │   ├── models/      # DTOs y modelos de datos
-│   │   │   └── repositories/# Implementación de repos
-│   │   ├── domain/
-│   │   │   ├── entities/    # Entidades de negocio
-│   │   │   └── usecases/    # Casos de uso
+├── features/
+│   ├── activity/
 │   │   └── presentation/
-│   │       ├── providers/   # Riverpod providers
-│   │       ├── screens/     # Pantallas
-│   │       └── widgets/     # Widgets específicos
+│   │       ├── providers/
+│   │       │   └── activity_provider.dart  # Estado de grabacion
+│   │       └── screens/
+│   │           ├── recording_screen.dart   # Pantalla principal
+│   │           ├── share_summary_screen.dart
+│   │           └── activity_summary_screen.dart
 │   │
-│   ├── home/                # Home/Dashboard
-│   ├── map/                 # Visualización de mapas
-│   └── media/               # Gestión de fotos/videos
+│   ├── history/
+│   │   └── presentation/
+│   │       └── screens/
+│   │           ├── history_screen.dart      # Lista de actividades
+│   │           └── activity_detail_screen.dart
+│   │
+│   └── home/
+│       └── presentation/
+│           └── screens/
+│               └── home_screen.dart         # Pantalla inicial
 │
-├── data/                    # Servicios globales
-│   ├── local/               # Configuración DB local
-│   └── services/            # Servicios (GPS, permisos, etc)
-│
-└── shared/                  # Widgets compartidos
-    └── widgets/
+└── data/
+    └── services/
+        ├── database_service.dart   # SQLite CRUD
+        ├── location_service.dart   # GPS + TrackPoints
+        ├── cadence_service.dart    # Deteccion de pasos
+        ├── video_service.dart      # Render de video
+        └── sync_service.dart       # Upload a Supabase
 ```
 
-## Modelos de Datos
+## Modelos de Datos (SQLite)
 
-### Activity
+### ActivityRecord
 ```dart
-class Activity {
+class ActivityRecord {
   String id;
-  ActivityType type;        // running, hiking, trekking
-  DateTime startTime;
-  DateTime? endTime;
-  Duration duration;
-  double distanceMeters;
-  double? elevationGain;
-  List<TrackPoint> trackPoints;
-  List<ActivityMedia> media;
+  String type;           // 'running', 'hiking'
+  String? title;
   String? description;
-  ActivityStatus status;    // recording, paused, completed
+  DateTime startTime;
+  DateTime endTime;
+  int durationSeconds;
+  double distanceMeters;
+  double? avgSpeed;
+  double? maxAltitude;
+  double? minAltitude;
+  int? avgCadence;       // SPM promedio
 }
 ```
 
@@ -80,25 +91,24 @@ class Activity {
 ```dart
 class TrackPoint {
   String id;
+  String activityId;
   double latitude;
   double longitude;
   double? altitude;
   double? speed;
   double? accuracy;
+  double? heading;
   DateTime timestamp;
+  int sequence;
 }
 ```
 
-### ActivityMedia
+### SplitRecord
 ```dart
-class ActivityMedia {
-  String id;
-  MediaType type;           // photo, video
-  String filePath;
-  double latitude;
-  double longitude;
-  DateTime capturedAt;
-  String? caption;
+class SplitRecord {
+  String activityId;
+  int kmNumber;         // 1, 2, 3...
+  int timeSeconds;      // Tiempo del km
 }
 ```
 
@@ -106,70 +116,67 @@ class ActivityMedia {
 
 ### 1. Iniciar Actividad
 ```
-Usuario toca "Start"
-  → Solicitar permisos (GPS, cámara)
-  → Crear Activity en estado "recording"
-  → Iniciar servicio de GPS en background
-  → Mostrar pantalla de tracking en vivo
+Usuario selecciona tipo (Running/Hiking)
+  → Crear ActivityRecord en SQLite
+  → Iniciar LocationService (GPS)
+  → Iniciar CadenceService (accelerometer)
+  → Mostrar RecordingScreen con mapa
 ```
 
 ### 2. Durante la Actividad
 ```
-GPS Service emite ubicaciones
-  → Agregar TrackPoint a Activity
-  → Actualizar UI (distancia, tiempo, velocidad)
-  → Guardar en DB local periódicamente
+GPS emite ubicaciones cada ~3 segundos
+  → Agregar TrackPoint a SQLite
+  → Calcular distancia, pace, splits
+  → Actualizar UI (distancia, tiempo, pace)
+  → Dibujar linea en mapa
 
-Usuario toma foto/video
-  → Capturar media
-  → Crear ActivityMedia con coordenadas actuales
-  → Asociar a Activity
+Accelerometer detecta pasos
+  → Calcular SPM en ventana de 10s
+  → Agregar a lista para promedio final
 ```
 
 ### 3. Finalizar Actividad
 ```
-Usuario toca "Stop"
-  → Detener GPS Service
-  → Calcular estadísticas finales
-  → Marcar Activity como "completed"
-  → Mostrar resumen
-  → Ofrecer generar contenido para compartir
+Usuario toca "Finalizar"
+  → Detener GPS y accelerometer
+  → Calcular estadisticas finales
+  → Guardar avgCadence en ActivityRecord
+  → Mostrar ShareSummaryScreen
+  → Opcion de generar video
 ```
 
-## Consideraciones de Performance
+### 4. Generar Video
+```
+Usuario toca "Generar Video"
+  → Enviar track_points al server local
+  → Server renderiza con Puppeteer (Mapbox 3D)
+  → FFmpeg genera MP4
+  → Devuelve URL del video
+  → Usuario puede descargar/compartir
+```
 
-### GPS Tracking
-- Usar `flutter_background_geolocation` para tracking preciso en background
-- Configurar distanceFilter y desiredAccuracy según tipo de actividad
-- Running: alta frecuencia (5-10m)
-- Hiking/Trekking: media frecuencia (15-25m)
+## Consideraciones
 
-### Batería
-- Desactivar features no esenciales durante recording
-- Usar colores oscuros en UI de tracking
-- Comprimir datos antes de guardar
+### GPS
+- Frecuencia: cada 3 segundos
+- Filtro de accuracy: descarta puntos con >50m de error
+- Calculo de pace: promedio movil de ultimos 10 puntos
+
+### Cadencia (SPM)
+- Detecta picos en magnitud del accelerometer
+- Umbral: 11.5 m/s²
+- Minimo 250ms entre pasos
+- Ventana de 10 segundos para calcular SPM
+
+### Splits
+- Se registra el tiempo cada kilometro
+- Visualizacion con barras horizontales
+- Verde = mas rapido que promedio
+- Amarillo = mas lento que promedio
 
 ### Offline
-- Toda la data se guarda primero en Isar (local)
-- Tiles de mapa cacheados
-- Sync con backend cuando hay conexión (futuro)
-
-## Mapas
-
-### Opción 1: flutter_map (Recomendada para MVP)
-- Gratis, open source
-- Usa tiles de OpenStreetMap
-- Fácil de cachear para offline
-- Sin 3D nativo (se puede simular con elevación)
-
-### Opción 2: Mapbox GL (Para v2)
-- Mapas 3D reales
-- Mejor renderizado
-- Requiere API key (capa gratis generosa)
-- Más complejo de configurar
-
-## Backend (Futuro)
-
-Para análisis de datos posterior:
-- **Supabase**: PostgreSQL + Storage + Auth
-- Esquema sugerido en `/docs/database_schema.sql`
+- Toda la data se guarda en SQLite local
+- GPS funciona sin internet (satelite)
+- Solo los tiles del mapa necesitan conexion
+- Sync a Supabase cuando hay conexion

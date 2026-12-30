@@ -93,6 +93,8 @@ pubspec.lock
 .history
 .svn/
 migrate_working_dir/
+.metadata
+tracker_deportivo.db
 
 # Environment
 .env

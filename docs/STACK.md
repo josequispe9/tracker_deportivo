@@ -8,7 +8,7 @@
 │  ┌───────────────────────────────────────────────────────────────────────┐  │
 │  │                         Flutter App                                    │  │
 │  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │  │
-│  │  │   Home      │  │  Recording  │  │   Detail    │  │    Map      │  │  │
+│  │  │   Home      │  │  Recording  │  │   History   │  │   Detail    │  │  │
 │  │  │   Screen    │  │   Screen    │  │   Screen    │  │   Screen    │  │  │
 │  │  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  │  │
 │  │         │                │                │                │          │  │
@@ -21,168 +21,115 @@
 │  │         ┌─────────────────────────┼─────────────────────────┐         │  │
 │  │         │                         │                         │         │  │
 │  │  ┌──────▼──────┐          ┌───────▼───────┐         ┌───────▼──────┐ │  │
-│  │  │   Isar DB   │          │ GPS Service   │         │ Camera Svc   │ │  │
-│  │  │  (Offline)  │          │ (Background)  │         │              │ │  │
+│  │  │  SQLite DB  │          │ GPS Service   │         │ Cadence Svc  │ │  │
+│  │  │  (sqflite)  │          │ (geolocator)  │         │(accelerometer│ │  │
 │  │  └──────┬──────┘          └───────────────┘         └──────────────┘ │  │
 │  │         │                                                             │  │
 │  └─────────┼─────────────────────────────────────────────────────────────┘  │
 │            │                                                                 │
 └────────────┼─────────────────────────────────────────────────────────────────┘
              │
-             │  Sync cuando hay conexión
+             │  Sync cuando hay conexion
              ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                              SUPABASE (Cloud)                                │
 │                                                                              │
-│  ┌────────────────┐    ┌────────────────┐    ┌────────────────┐            │
-│  │   PostgreSQL   │    │    Storage     │    │   Edge Funcs   │            │
-│  │   + PostGIS    │    │  (Fotos/Video) │    │  (Opcional)    │            │
-│  │                │    │                │    │                │            │
-│  │  • activities  │    │  • /photos     │    │  • Generar     │            │
-│  │  • track_points│    │  • /videos     │    │    thumbnails  │            │
-│  │  • media       │    │  • /thumbnails │    │  • Procesar    │            │
-│  │  • splits      │    │                │    │    GPX         │            │
-│  └────────────────┘    └────────────────┘    └────────────────┘            │
-│                                                                              │
-└──────────────────────────────────┬───────────────────────────────────────────┘
-                                   │
-                                   │  SQL directo / API
-                                   ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           ANÁLISIS (Tu PC)                                   │
-│                                                                              │
-│  ┌────────────────┐    ┌────────────────┐    ┌────────────────┐            │
-│  │    Python      │    │   Jupyter      │    │   Metabase/    │            │
-│  │   + pandas     │    │   Notebooks    │    │   Grafana      │            │
-│  │   + geopandas  │    │                │    │                │            │
-│  └────────────────┘    └────────────────┘    └────────────────┘            │
+│  ┌────────────────────────────────────────────────────────────────────┐    │
+│  │                        PostgreSQL                                   │    │
+│  │                                                                     │    │
+│  │   • activities (id, type, duration, distance, cadence, etc)        │    │
+│  │   • track_points (lat, lon, altitude, speed, timestamp)            │    │
+│  │   • splits (km_number, time_seconds)                               │    │
+│  │                                                                     │    │
+│  └────────────────────────────────────────────────────────────────────┘    │
 │                                                                              │
 └─────────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        VIDEO SERVICE (Local)                                 │
+│                                                                              │
+│  ┌────────────────┐    ┌────────────────┐    ┌────────────────┐            │
+│  │   Node.js      │    │    Puppeteer   │    │    FFmpeg      │            │
+│  │   Express      │───▶│   + Mapbox GL  │───▶│   MP4 render   │            │
+│  │                │    │   3D animation │    │                │            │
+│  └────────────────┘    └────────────────┘    └────────────────┘            │
+│         ▲                                                                    │
+│         │ ngrok tunnel                                                       │
+└─────────┼───────────────────────────────────────────────────────────────────┘
+          │
+    App envia track_points
 ```
 
 ## Stack por Capa
 
-### 1. App Móvil (Flutter)
+### 1. App Movil (Flutter)
 
-| Componente | Librería | Propósito |
+| Componente | Libreria | Proposito |
 |------------|----------|-----------|
-| Framework | Flutter 3.x | Cross-platform UI |
+| Framework | Flutter 3.22.0 | UI cross-platform |
 | State | flutter_riverpod | Estado reactivo |
-| Navigation | go_router | Deep linking, routes |
-| Maps | flutter_map | OSM tiles, track rendering |
-| GPS | geolocator | Ubicación foreground |
-| GPS Background | flutter_background_geolocation | Tracking sin matar batería |
-| DB Local | Isar | NoSQL embebido, rápido |
-| Camera | camera | Captura foto/video |
-| Media | photo_manager | Acceso a galería |
-| Storage | path_provider | Rutas de archivos |
-| Code Gen | freezed, json_serializable | Modelos inmutables |
+| Navigation | go_router | Rutas |
+| Maps | mapbox_maps_flutter 2.3.0 | Mapas 3D |
+| GPS | geolocator 11.0.0 | Ubicacion |
+| Cadence | sensors_plus 4.0.0 | Accelerometro |
+| DB Local | sqflite 2.3.0 | SQLite |
+| Backend | supabase_flutter 2.5.0 | Cloud sync |
+| HTTP | http 1.1.0 | Requests |
+| Storage | path_provider 2.1.0 | Archivos |
+| Wakelock | wakelock_plus 1.1.0 | Pantalla activa |
+| Gallery | saver_gallery 3.0.6 | Guardar media |
 
 ### 2. Backend (Supabase)
 
-| Componente | Servicio | Propósito |
+| Componente | Servicio | Proposito |
 |------------|----------|-----------|
-| Database | PostgreSQL 15 | Datos estructurados |
-| Geo | PostGIS | Queries espaciales |
-| Storage | Supabase Storage | Fotos y videos (S3 compatible) |
-| Auth | Supabase Auth | Login (futuro) |
-| Realtime | Supabase Realtime | Sync en vivo (futuro) |
-| Functions | Edge Functions | Procesamiento server-side |
+| Database | PostgreSQL | Datos estructurados |
+| Project ID | oyqyuvcmdmthqskbgofc | Identificador |
 
-### 3. Análisis de Datos
+### 3. Video Service (Local)
 
-| Herramienta | Uso |
+| Componente | Uso |
 |-------------|-----|
-| Python + pandas | Análisis programático |
-| geopandas + folium | Visualización geoespacial |
-| Jupyter | Notebooks interactivos |
-| Metabase / Grafana | Dashboards (opcional) |
-| DBeaver | Cliente SQL visual |
+| Node.js + Express | Server HTTP |
+| Puppeteer | Renderizar mapa animado |
+| Mapbox GL JS | Mapa 3D en browser |
+| FFmpeg | Generar MP4 |
+| ngrok | Tunnel publico |
 
-## Generación de Contenido para Redes
-
-```
-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│   Activity   │────▶│   Renderer   │────▶│    Output    │
-│    Data      │     │   Service    │     │              │
-└──────────────┘     └──────────────┘     └──────────────┘
-                            │
-              ┌─────────────┼─────────────┐
-              ▼             ▼             ▼
-       ┌───────────┐ ┌───────────┐ ┌───────────┐
-       │  Imagen   │ │   Video   │ │   Story   │
-       │  Estática │ │  Animado  │ │  Format   │
-       │           │ │           │ │  (9:16)   │
-       └───────────┘ └───────────┘ └───────────┘
-```
-
-**Opciones de implementación:**
-
-| Tipo | Librería Flutter | Alternativa |
-|------|------------------|-------------|
-| Imagen estática | CustomPainter + screenshot | Supabase Edge Function |
-| Video animado | ffmpeg_kit_flutter | Remotion (server) |
-| Mapa con track | flutter_map → imagen | Mapbox Static API |
-
-## Flujo de Datos
+## Flujo de Generacion de Video
 
 ```
-1. DURANTE ACTIVIDAD
-   GPS → TrackPoint → Isar (local) → UI update
-   
-2. AL FINALIZAR
-   Activity + TrackPoints + Media → Isar
-   
-3. CON CONEXIÓN (async)
-   Isar → Supabase PostgreSQL
-   Fotos/Videos → Supabase Storage
-   
-4. ANÁLISIS
-   PostgreSQL ← Python/SQL queries
+1. App envia POST /generate-video
+   {
+     track_points: [{lat, lon}, ...],
+     activity_type: "running",
+     duration_seconds: 1800,
+     distance_meters: 5000
+   }
+
+2. Server genera HTML con Mapbox
+   - Dibuja linea animada
+   - Muestra stats (distancia, tiempo, pace)
+   - Camara sigue la ruta en 3D
+
+3. Puppeteer graba frames (30 FPS)
+
+4. FFmpeg combina frames en MP4
+
+5. Server devuelve URL del video
 ```
 
-## Costos Estimados
+## Costos
 
-### Supabase Free Tier (suficiente para uso personal)
+### Supabase Free Tier
 - 500 MB database
 - 1 GB storage
 - 2 GB bandwidth
-- 50,000 monthly active users
 
-### Si escalás (Pro $25/month)
-- 8 GB database
-- 100 GB storage
-- 250 GB bandwidth
+### Mapbox
+- 50,000 map loads/mes gratis
+- Video service usa token en server local
 
-### Mapas
-- OpenStreetMap: **Gratis** (flutter_map)
-- Mapbox: 50,000 map loads/month gratis, después $0.60/1000
-
-## Setup Supabase
-
-1. Crear cuenta en [supabase.com](https://supabase.com)
-2. Crear nuevo proyecto
-3. Ir a SQL Editor → Ejecutar `database_schema.sql`
-4. Ir a Storage → Crear buckets `photos` y `videos`
-5. Copiar URL y anon key para la app
-
-## Variables de Entorno (App)
-
-```dart
-// lib/core/constants/env.dart
-class Env {
-  static const supabaseUrl = String.fromEnvironment(
-    'SUPABASE_URL',
-    defaultValue: 'https://xxx.supabase.co',
-  );
-  static const supabaseAnonKey = String.fromEnvironment(
-    'SUPABASE_ANON_KEY',
-    defaultValue: 'eyJ...',
-  );
-}
-```
-
-Correr con:
-```bash
-flutter run --dart-define=SUPABASE_URL=https://xxx.supabase.co --dart-define=SUPABASE_ANON_KEY=eyJ...
-```
+### Video Service
+- Corre en tu PC (gratis)
+- Requiere Chrome/Chromium para Puppeteer

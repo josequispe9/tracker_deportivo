@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-1. **Flutter SDK**
+1. **Flutter SDK 3.22+**
    ```bash
    sudo snap install flutter --classic
    flutter doctor
@@ -12,106 +12,141 @@
    ```bash
    sudo snap install android-studio --classic
    ```
-   - Open Android Studio and complete the setup wizard
    - Install Flutter plugin (Settings → Plugins → Flutter)
 
-3. **Accept licenses**
+3. **Node.js 18+** (para video service)
+   ```bash
+   sudo apt install nodejs npm
+   ```
+
+4. **FFmpeg** (para video service)
+   ```bash
+   sudo apt install ffmpeg
+   ```
+
+5. **Accept licenses**
    ```bash
    flutter doctor --android-licenses
    ```
 
-4. **Verify setup**
-   ```bash
-   flutter doctor
-   ```
-
 ## Project Setup
 
-1. **Initialize Flutter project**
-   
-   Since the project structure already exists, run from the project root:
-   ```bash
-   cd /home/josequispe/Desktop/github/tracker_deportivo
-   flutter create . --project-name tracker_deportivo --org com.josequispe
-   ```
-   
-   This will generate:
-   - `android/` folder with Android config
-   - `ios/` folder (for future)
-   - `test/` folder
-   - Other Flutter boilerplate
+### 1. Clonar y obtener dependencias
 
-2. **Get dependencies**
-   ```bash
-   flutter pub get
-   ```
-
-3. **Generate code**
-   ```bash
-   dart run build_runner build --delete-conflicting-outputs
-   ```
-
-4. **Run the app**
-   ```bash
-   # List available devices
-   flutter devices
-   
-   # Run on connected device
-   flutter run
-   ```
-
-## Android Configuration
-
-After `flutter create`, update these files:
-
-### android/app/src/main/AndroidManifest.xml
-
-Add these permissions inside `<manifest>`:
-```xml
-<!-- Location permissions -->
-<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
-
-<!-- Camera permissions -->
-<uses-permission android:name="android.permission.CAMERA" />
-
-<!-- Storage permissions -->
-<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-
-<!-- Keep GPS running in background -->
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-<uses-permission android:name="android.permission.WAKE_LOCK" />
+```bash
+cd /home/josequispe/Desktop/github/tracker_deportivo
+flutter pub get
 ```
 
-### android/app/build.gradle
+### 2. Configurar secrets
 
-Update `minSdkVersion` to 21:
-```gradle
-defaultConfig {
-    minSdkVersion 21
-    targetSdkVersion flutter.targetSdkVersion
-    // ...
+Crear `lib/core/constants/secrets.dart`:
+```dart
+class Secrets {
+  static const mapboxPublicToken = 'pk.eyJ1...';  // Tu token publico
+  static const supabaseUrl = 'https://oyqyuvcmdmthqskbgofc.supabase.co';
+  static const supabaseAnonKey = 'eyJ...';  // Tu anon key
 }
 ```
+
+### 3. Configurar Mapbox para Android
+
+Crear `android/gradle.properties`:
+```properties
+MAPBOX_DOWNLOADS_TOKEN=sk.eyJ1...  # Tu token secreto de Mapbox
+```
+
+Crear `android/app/src/main/res/values/strings.xml`:
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mapbox_access_token">pk.eyJ1...</string>
+</resources>
+```
+
+### 4. Verificar setup
+
+```bash
+flutter doctor
+flutter analyze
+```
+
+## Running the App
+
+### Development (conectado)
+
+```bash
+flutter run
+```
+
+### Release (para testing desconectado)
+
+```bash
+flutter build apk --release
+flutter install
+```
+
+## Video Service Setup
+
+### 1. Instalar dependencias
+
+```bash
+cd video-service-local
+npm install
+```
+
+### 2. Configurar Mapbox token
+
+Editar `video-service-local/server.js` y agregar tu token de Mapbox.
+
+### 3. Correr el server
+
+```bash
+node server.js
+```
+
+Server corre en `http://localhost:3000`
+
+### 4. Exponer con ngrok
+
+```bash
+ngrok http 3000
+```
+
+Copiar la URL (ej: `https://abc123.ngrok-free.dev`) y actualizar en:
+`lib/data/services/video_service.dart`
+
+## Android Permissions
+
+Ya configuradas en `AndroidManifest.xml`:
+- ACCESS_FINE_LOCATION
+- ACCESS_COARSE_LOCATION
+- FOREGROUND_SERVICE
+- FOREGROUND_SERVICE_LOCATION
+- WAKE_LOCK
+- INTERNET
 
 ## Troubleshooting
 
 ### "No connected devices"
-- Enable USB debugging on your phone
-- Run `adb devices` to verify connection
-- Try `flutter doctor` for more info
+```bash
+adb devices  # Verificar conexion USB
+flutter devices
+```
 
-### Build errors with generated code
+### Build errors
 ```bash
 flutter clean
 flutter pub get
-dart run build_runner build --delete-conflicting-outputs
+flutter run
 ```
 
-### Isar build issues on Linux
-```bash
-sudo apt-get install libclang-dev
-```
+### Video service no conecta
+1. Verificar que el server este corriendo (`node server.js`)
+2. Verificar ngrok URL actualizada en `video_service.dart`
+3. Verificar que el telefono tenga internet
+
+### Mapa no carga
+1. Verificar token de Mapbox en `strings.xml`
+2. Verificar MAPBOX_DOWNLOADS_TOKEN en `gradle.properties`
+3. Limpiar y recompilar: `flutter clean && flutter run`
