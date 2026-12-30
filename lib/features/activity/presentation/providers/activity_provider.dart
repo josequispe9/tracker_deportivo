@@ -42,7 +42,8 @@ class ActivityState {
   final bool isAutoPaused;
   final bool autoPauseEnabled;
   final List<double> recentSpeeds; // Buffer para promedio móvil
-  final int cadence; // Pasos por minuto
+  final int cadence; // Pasos por minuto actual
+  final List<int> cadenceReadings; // Todas las lecturas para promedio
 
   ActivityState({
     this.status = ActivityStatus.idle,
@@ -61,6 +62,7 @@ class ActivityState {
     this.autoPauseEnabled = true,
     this.recentSpeeds = const [],
     this.cadence = 0,
+    this.cadenceReadings = const [],
   });
 
   // Pace actual suavizado en min/km (basado en velocidad promediada)
@@ -115,6 +117,7 @@ class ActivityState {
     bool? autoPauseEnabled,
     List<double>? recentSpeeds,
     int? cadence,
+    List<int>? cadenceReadings,
   }) {
     return ActivityState(
       status: status ?? this.status,
@@ -133,6 +136,7 @@ class ActivityState {
       autoPauseEnabled: autoPauseEnabled ?? this.autoPauseEnabled,
       recentSpeeds: recentSpeeds ?? this.recentSpeeds,
       cadence: cadence ?? this.cadence,
+      cadenceReadings: cadenceReadings ?? this.cadenceReadings,
     );
   }
 
@@ -209,7 +213,10 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
 
       // Escuchar cadencia
       _cadenceSubscription = _cadenceService.cadenceStream.listen((cadence) {
-        state = state.copyWith(cadence: cadence);
+        if (cadence > 0) {
+          final newReadings = [...state.cadenceReadings, cadence];
+          state = state.copyWith(cadence: cadence, cadenceReadings: newReadings);
+        }
       });
 
       _trackSubscription = _locationService.positionStream.listen(
@@ -403,6 +410,13 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
           .map((p) => p.altitude!)
           .toList();
 
+      // Calcular cadencia promedio
+      int? avgCadence;
+      if (state.cadenceReadings.isNotEmpty) {
+        final sum = state.cadenceReadings.reduce((a, b) => a + b);
+        avgCadence = (sum / state.cadenceReadings.length).round();
+      }
+
       final activity = ActivityRecord(
         id: const Uuid().v4(),
         type: state.activityType,
@@ -416,6 +430,7 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
         maxAltitude: altitudes.isNotEmpty ? altitudes.reduce(max) : null,
         minAltitude: altitudes.isNotEmpty ? altitudes.reduce(min) : null,
         pointsCount: state.trackPoints.length,
+        avgCadence: avgCadence,
       );
 
       final splits = state.splits.map((s) => SplitRecord(

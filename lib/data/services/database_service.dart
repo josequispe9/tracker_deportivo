@@ -15,6 +15,7 @@ class ActivityRecord {
   final double? maxAltitude;
   final double? minAltitude;
   final int pointsCount;
+  final int? avgCadence;
 
   ActivityRecord({
     required this.id,
@@ -29,6 +30,7 @@ class ActivityRecord {
     this.maxAltitude,
     this.minAltitude,
     required this.pointsCount,
+    this.avgCadence,
   });
 
   ActivityRecord copyWith({String? title, String? description}) => ActivityRecord(
@@ -44,6 +46,7 @@ class ActivityRecord {
     maxAltitude: maxAltitude,
     minAltitude: minAltitude,
     pointsCount: pointsCount,
+    avgCadence: avgCadence,
   );
 
   Map<String, dynamic> toMap() => {
@@ -59,6 +62,7 @@ class ActivityRecord {
     'max_altitude': maxAltitude,
     'min_altitude': minAltitude,
     'points_count': pointsCount,
+    'avg_cadence': avgCadence,
   };
 
   factory ActivityRecord.fromMap(Map<String, dynamic> map) => ActivityRecord(
@@ -74,6 +78,7 @@ class ActivityRecord {
     maxAltitude: map['max_altitude'],
     minAltitude: map['min_altitude'],
     pointsCount: map['points_count'],
+    avgCadence: map['avg_cadence'],
   );
 
   String get formattedDistance => (distanceMeters / 1000).toStringAsFixed(2);
@@ -124,7 +129,7 @@ class DatabaseService {
     final path = join(await getDatabasesPath(), 'tracker_deportivo.db');
     return await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE activities (
@@ -140,6 +145,7 @@ class DatabaseService {
             max_altitude REAL,
             min_altitude REAL,
             points_count INTEGER NOT NULL,
+            avg_cadence INTEGER,
             synced INTEGER DEFAULT 0
           )
         ''');
@@ -188,6 +194,11 @@ class DatabaseService {
           } catch (_) {}
           try {
             await db.execute('ALTER TABLE activities ADD COLUMN description TEXT');
+          } catch (_) {}
+        }
+        if (oldVersion < 4) {
+          try {
+            await db.execute('ALTER TABLE activities ADD COLUMN avg_cadence INTEGER');
           } catch (_) {}
         }
       },

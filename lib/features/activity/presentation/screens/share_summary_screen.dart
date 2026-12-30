@@ -298,6 +298,17 @@ class _ShareSummaryScreenState extends ConsumerState<ShareSummaryScreen> {
               _buildStat(activity.formattedPace, '/KM'),
             ],
           ),
+          if (activity.avgCadence != null) ...[
+            const SizedBox(height: 16),
+            Container(height: 1, color: const Color(0xFF3D3D36)),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _buildStat('${activity.avgCadence}', 'SPM'),
+              ],
+            ),
+          ],
           const SizedBox(height: 20),
 
           // Footer

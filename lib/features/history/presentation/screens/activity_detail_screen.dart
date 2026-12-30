@@ -245,7 +245,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                     ]),
                     const SizedBox(height: 16),
                     Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                      _buildMiniStat('PUNTOS GPS', '${activity.pointsCount}'),
+                      if (activity.avgCadence != null) _buildMiniStat('CADENCIA', '${activity.avgCadence} spm'),
                       if (activity.maxAltitude != null) _buildMiniStat('ALT MAX', '${activity.maxAltitude!.toStringAsFixed(0)}m'),
                       if (activity.minAltitude != null) _buildMiniStat('ALT MIN', '${activity.minAltitude!.toStringAsFixed(0)}m'),
                       if (activity.maxAltitude != null && activity.minAltitude != null)
