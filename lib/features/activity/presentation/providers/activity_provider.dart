@@ -401,7 +401,7 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
     state = ActivityState();
   }
 
-  Future<bool> saveActivity({String? title, String? description}) async {
+  Future<bool> saveActivity({String? title, String? description, int? perceivedEffort, bool includeInStats = true}) async {
     if (state.trackPoints.isEmpty) return false;
 
     try {
@@ -431,6 +431,8 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
         minAltitude: altitudes.isNotEmpty ? altitudes.reduce(min) : null,
         pointsCount: state.trackPoints.length,
         avgCadence: avgCadence,
+        perceivedEffort: perceivedEffort,
+        includeInStats: includeInStats,
       );
 
       final splits = state.splits.map((s) => SplitRecord(

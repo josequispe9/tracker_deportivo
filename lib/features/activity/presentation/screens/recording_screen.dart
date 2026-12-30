@@ -411,80 +411,141 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     final trackPointsCopy = List<TrackPoint>.from(activity.trackPoints);
     final titleController = TextEditingController();
     final descriptionController = TextEditingController();
+    int? selectedEffort;
+    bool includeInStats = true;
 
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF1C1C1A),
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.check_circle, color: Color(0xFF8B9A6B), size: 48),
-            const SizedBox(height: 16),
-            const Text('COMPLETADO', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white60, letterSpacing: 2)),
-            const SizedBox(height: 20),
-            Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-              _buildSummaryStat('DIST', '${activity.formattedDistance} km'),
-              _buildSummaryStat('TIME', activity.formattedDuration),
-              _buildSummaryStat('PACE', '${activity.formattedPace} /km'),
-            ]),
-            const SizedBox(height: 20),
-            TextField(
-              controller: titleController,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText: 'Título (opcional)',
-                hintStyle: const TextStyle(color: Colors.white38),
-                filled: true,
-                fillColor: Colors.white.withOpacity(0.1),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: descriptionController,
-              style: const TextStyle(color: Colors.white),
-              maxLines: 2,
-              decoration: InputDecoration(
-                hintText: 'Descripción (opcional)',
-                hintStyle: const TextStyle(color: Colors.white38),
-                filled: true,
-                fillColor: Colors.white.withOpacity(0.1),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Row(children: [
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () async {
-                    final title = titleController.text.trim().isEmpty ? null : titleController.text.trim();
-                    final description = descriptionController.text.trim().isEmpty ? null : descriptionController.text.trim();
-                    final saved = await ref.read(activityProvider.notifier).saveActivity(title: title, description: description);
-                    if (saved && ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Guardado'), backgroundColor: Color(0xFF8B9A6B)));
-                    }
-                    await ref.read(activityProvider.notifier).resetActivity();
-                    if (ctx.mounted) { Navigator.of(ctx).pop(); Navigator.of(context).pop(); }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF8B9A6B),
-                    minimumSize: const Size(0, 48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.check_circle, color: Color(0xFF8B9A6B), size: 48),
+              const SizedBox(height: 16),
+              const Text('COMPLETADO', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white60, letterSpacing: 2)),
+              const SizedBox(height: 20),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                _buildSummaryStat('DIST', '${activity.formattedDistance} km'),
+                _buildSummaryStat('TIME', activity.formattedDuration),
+                _buildSummaryStat('PACE', '${activity.formattedPace} /km'),
+              ]),
+              const SizedBox(height: 20),
+              // Effort selector
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('ESFUERZO PERCIBIDO', style: TextStyle(color: Color(0xFF6B6B65), fontSize: 10, letterSpacing: 1)),
+                      if (selectedEffort != null)
+                        Text(_getEffortLabel(selectedEffort!), style: TextStyle(color: _getEffortColor(selectedEffort!), fontSize: 11, fontWeight: FontWeight.w600)),
+                    ],
                   ),
-                  child: const Text('GUARDAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(10, (index) {
+                      final effort = index + 1;
+                      final isSelected = selectedEffort == effort;
+                      return GestureDetector(
+                        onTap: () => setModalState(() => selectedEffort = effort),
+                        child: Container(
+                          width: 28, height: 36,
+                          decoration: BoxDecoration(
+                            color: isSelected ? _getEffortColor(effort) : _getEffortColor(effort).withOpacity(0.2),
+                            borderRadius: BorderRadius.circular(6),
+                            border: isSelected ? Border.all(color: Colors.white, width: 2) : null,
+                          ),
+                          child: Center(child: Text('$effort', style: TextStyle(color: isSelected ? Colors.white : _getEffortColor(effort), fontSize: 11, fontWeight: FontWeight.bold))),
+                        ),
+                      );
+                    }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              // Include in stats toggle
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.05),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Incluir en estadísticas', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                    Switch(
+                      value: includeInStats,
+                      onChanged: (v) => setModalState(() => includeInStats = v),
+                      activeColor: const Color(0xFF8B9A6B),
+                      activeTrackColor: const Color(0xFF8B9A6B).withOpacity(0.3),
+                      inactiveThumbColor: const Color(0xFF6B6B65),
+                      inactiveTrackColor: const Color(0xFF3D3D36),
+                    ),
+                  ],
                 ),
               ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: titleController,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  hintText: 'Título (opcional)',
+                  hintStyle: const TextStyle(color: Colors.white38),
+                  filled: true,
+                  fillColor: Colors.white.withOpacity(0.1),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: descriptionController,
+                style: const TextStyle(color: Colors.white),
+                maxLines: 2,
+                decoration: InputDecoration(
+                  hintText: 'Descripción (opcional)',
+                  hintStyle: const TextStyle(color: Colors.white38),
+                  filled: true,
+                  fillColor: Colors.white.withOpacity(0.1),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Row(children: [
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      final title = titleController.text.trim().isEmpty ? null : titleController.text.trim();
+                      final description = descriptionController.text.trim().isEmpty ? null : descriptionController.text.trim();
+                      final saved = await ref.read(activityProvider.notifier).saveActivity(title: title, description: description, perceivedEffort: selectedEffort, includeInStats: includeInStats);
+                      if (saved && ctx.mounted) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Guardado'), backgroundColor: Color(0xFF8B9A6B)));
+                      }
+                      await ref.read(activityProvider.notifier).resetActivity();
+                      if (ctx.mounted) { Navigator.of(ctx).pop(); Navigator.of(context).pop(); }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF8B9A6B),
+                      minimumSize: const Size(0, 48),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    ),
+                    child: const Text('GUARDAR', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600)),
+                  ),
+                ),
               const SizedBox(width: 12),
               ElevatedButton(
                 onPressed: () async {
                   final title = titleController.text.trim().isEmpty ? null : titleController.text.trim();
                   final description = descriptionController.text.trim().isEmpty ? null : descriptionController.text.trim();
-                  final saved = await ref.read(activityProvider.notifier).saveActivity(title: title, description: description);
+                  final saved = await ref.read(activityProvider.notifier).saveActivity(title: title, description: description, perceivedEffort: selectedEffort, includeInStats: includeInStats);
                   if (!saved) return;
 
                   final db = ref.read(databaseServiceProvider);
@@ -513,11 +574,24 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                 child: const Icon(Icons.share, color: Colors.black),
               ),
             ]),
-            const SizedBox(height: 32),
-          ]),
+              const SizedBox(height: 32),
+            ]),
+          ),
         ),
       ),
     );
+  }
+
+  String _getEffortLabel(int effort) {
+    const labels = ['Muy fácil', 'Fácil', 'Ligero', 'Moderado', 'Algo difícil', 'Difícil', 'Muy difícil', 'Intenso', 'Muy intenso', 'Máximo'];
+    return labels[effort - 1];
+  }
+
+  Color _getEffortColor(int effort) {
+    if (effort <= 3) return const Color(0xFF8B9A6B);
+    if (effort <= 5) return const Color(0xFFD4A84B);
+    if (effort <= 7) return const Color(0xFFE07B39);
+    return const Color(0xFFC9463D);
   }
 
   Widget _buildSummaryStat(String label, String value) {

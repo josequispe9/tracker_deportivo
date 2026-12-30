@@ -14,9 +14,11 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  List<WeekData> _weeklyData = [];
-  double _totalThisWeek = 0;
-  int _activitiesThisWeek = 0;
+  List<WeekData> _runningData = [];
+  List<WeekData> _hikingData = [];
+  double _runningThisWeek = 0;
+  double _hikingThisWeek = 0;
+  bool _useFakeData = true; // TODO: set to false for production
 
   @override
   void initState() {
@@ -28,46 +30,49 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final db = ref.read(databaseServiceProvider);
     final activities = await db.getActivities();
 
-    // Get last 8 weeks
     final now = DateTime.now();
-    final weeks = <WeekData>[];
+    final runningWeeks = <WeekData>[];
+    final hikingWeeks = <WeekData>[];
+
+    // Fake data for visualization
+    final fakeRunning = <double>[12.5, 8.0, 15.2, 6.0, 10.8, 18.3, 5.5, 14.0];
+    final fakeHiking = <double>[0.0, 0.0, 8.5, 0.0, 0.0, 12.0, 0.0, 0.0];
 
     for (int i = 7; i >= 0; i--) {
       final weekStart = now.subtract(Duration(days: now.weekday - 1 + (i * 7)));
       final weekEnd = weekStart.add(const Duration(days: 7));
 
-      double totalKm = 0;
-      int count = 0;
+      double runningKm = 0;
+      double hikingKm = 0;
 
       for (final activity in activities) {
         if (activity.startTime.isAfter(weekStart) && activity.startTime.isBefore(weekEnd)) {
-          totalKm += activity.distanceMeters / 1000;
-          count++;
+          if (activity.type == 'running') {
+            runningKm += activity.distanceMeters / 1000;
+          } else if (activity.type == 'hiking') {
+            hikingKm += activity.distanceMeters / 1000;
+          }
         }
       }
 
-      weeks.add(WeekData(
+      final weekIndex = 7 - i;
+      runningWeeks.add(WeekData(
         weekStart: weekStart,
-        totalKm: totalKm,
-        activityCount: count,
+        totalKm: _useFakeData ? fakeRunning[weekIndex] : runningKm,
+        activityCount: 0,
+      ));
+      hikingWeeks.add(WeekData(
+        weekStart: weekStart,
+        totalKm: _useFakeData ? fakeHiking[weekIndex] : hikingKm,
+        activityCount: 0,
       ));
     }
 
-    // This week stats
-    final thisWeekStart = now.subtract(Duration(days: now.weekday - 1));
-    double thisWeekKm = 0;
-    int thisWeekCount = 0;
-    for (final activity in activities) {
-      if (activity.startTime.isAfter(thisWeekStart)) {
-        thisWeekKm += activity.distanceMeters / 1000;
-        thisWeekCount++;
-      }
-    }
-
     setState(() {
-      _weeklyData = weeks;
-      _totalThisWeek = thisWeekKm;
-      _activitiesThisWeek = thisWeekCount;
+      _runningData = runningWeeks;
+      _hikingData = hikingWeeks;
+      _runningThisWeek = _useFakeData ? fakeRunning.last : runningWeeks.last.totalKm;
+      _hikingThisWeek = _useFakeData ? fakeHiking.last : hikingWeeks.last.totalKm;
     });
   }
 
@@ -124,8 +129,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               const SizedBox(height: 24),
 
-              // Weekly volume chart
-              _buildWeeklyChart(),
+              // Weekly volume chart (both activities)
+              _buildCombinedChart(),
 
               const SizedBox(height: 24),
 
@@ -170,11 +175,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Widget _buildWeeklyChart() {
-    final maxKm = _weeklyData.isEmpty
-        ? 10.0
-        : _weeklyData.map((w) => w.totalKm).reduce((a, b) => a > b ? a : b);
-    final chartMax = maxKm < 1 ? 10.0 : maxKm * 1.2;
+  Widget _buildCombinedChart() {
+    const double chartMax = 70.0; // Fixed Y axis 0-70 km
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -198,71 +200,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   fontFamily: 'monospace',
                 ),
               ),
-              Text(
-                '${_totalThisWeek.toStringAsFixed(1)} km esta semana',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: Color(0xFFD4A84B),
-                  fontFamily: 'monospace',
-                ),
+              Row(
+                children: [
+                  Container(width: 8, height: 3, decoration: BoxDecoration(color: const Color(0xFFD4A84B), borderRadius: BorderRadius.circular(2))),
+                  const SizedBox(width: 4),
+                  Text('${_runningThisWeek.toStringAsFixed(1)}', style: const TextStyle(fontSize: 10, color: Color(0xFFD4A84B), fontFamily: 'monospace')),
+                  const SizedBox(width: 10),
+                  Container(width: 8, height: 3, decoration: BoxDecoration(color: const Color(0xFF8B9A6B), borderRadius: BorderRadius.circular(2))),
+                  const SizedBox(width: 4),
+                  Text('${_hikingThisWeek.toStringAsFixed(1)}', style: const TextStyle(fontSize: 10, color: Color(0xFF8B9A6B), fontFamily: 'monospace')),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           SizedBox(
-            height: 80,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: _weeklyData.asMap().entries.map((entry) {
-                final index = entry.key;
-                final week = entry.value;
-                final isCurrentWeek = index == _weeklyData.length - 1;
-                final barHeight = chartMax > 0 ? (week.totalKm / chartMax) * 60 : 0.0;
-
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        if (week.totalKm > 0)
-                          Text(
-                            week.totalKm.toStringAsFixed(1),
-                            style: TextStyle(
-                              fontSize: 8,
-                              color: isCurrentWeek
-                                  ? const Color(0xFFD4A84B)
-                                  : const Color(0xFF6B6B65),
-                              fontFamily: 'monospace',
-                            ),
-                          ),
-                        const SizedBox(height: 4),
-                        Container(
-                          height: barHeight < 4 && week.totalKm > 0 ? 4 : barHeight,
-                          decoration: BoxDecoration(
-                            color: isCurrentWeek
-                                ? const Color(0xFFD4A84B)
-                                : const Color(0xFF8B9A6B).withOpacity(0.6),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _getWeekLabel(week.weekStart),
-                          style: TextStyle(
-                            fontSize: 9,
-                            color: isCurrentWeek
-                                ? const Color(0xFFD4A84B)
-                                : const Color(0xFF6B6B65),
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }).toList(),
+            height: 200,
+            child: CustomPaint(
+              size: const Size(double.infinity, 200),
+              painter: _DualLineChartPainter(
+                runningData: _runningData,
+                hikingData: _hikingData,
+                maxValue: chartMax,
+              ),
             ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: _runningData.map((week) {
+              final isCurrentWeek = week == _runningData.last;
+              return Expanded(
+                child: Text(
+                  _getWeekLabel(week.weekStart),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 8,
+                    color: isCurrentWeek ? Colors.white70 : const Color(0xFF6B6B65),
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              );
+            }).toList(),
           ),
         ],
       ),
@@ -293,6 +272,91 @@ class WeekData {
     required this.totalKm,
     required this.activityCount,
   });
+}
+
+class _DualLineChartPainter extends CustomPainter {
+  final List<WeekData> runningData;
+  final List<WeekData> hikingData;
+  final double maxValue;
+
+  static const runningColor = Color(0xFFD4A84B);
+  static const hikingColor = Color(0xFF8B9A6B);
+
+  _DualLineChartPainter({required this.runningData, required this.hikingData, required this.maxValue});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (runningData.isEmpty && hikingData.isEmpty) return;
+
+    final chartHeight = size.height - 16;
+    final chartWidth = size.width;
+    final dataLength = runningData.length;
+    final stepX = chartWidth / (dataLength - 1).clamp(1, dataLength);
+
+    // Draw hiking first (behind)
+    _drawLine(canvas, hikingData, chartHeight, chartWidth, stepX, hikingColor);
+    // Draw running on top
+    _drawLine(canvas, runningData, chartHeight, chartWidth, stepX, runningColor);
+  }
+
+  void _drawLine(Canvas canvas, List<WeekData> data, double chartHeight, double chartWidth, double stepX, Color color) {
+    if (data.isEmpty) return;
+
+    final points = <Offset>[];
+    for (int i = 0; i < data.length; i++) {
+      final x = data.length == 1 ? chartWidth / 2 : i * stepX;
+      final y = chartHeight - (data[i].totalKm / maxValue) * chartHeight;
+      points.add(Offset(x, y.clamp(0, chartHeight)));
+    }
+
+    // Draw filled area
+    final areaPath = Path();
+    areaPath.moveTo(points.first.dx, chartHeight);
+    for (final point in points) {
+      areaPath.lineTo(point.dx, point.dy);
+    }
+    areaPath.lineTo(points.last.dx, chartHeight);
+    areaPath.close();
+
+    final areaPaint = Paint()
+      ..color = color.withOpacity(0.15)
+      ..style = PaintingStyle.fill;
+    canvas.drawPath(areaPath, areaPaint);
+
+    // Draw line
+    if (points.length > 1) {
+      final linePath = Path();
+      linePath.moveTo(points.first.dx, points.first.dy);
+      for (int i = 1; i < points.length; i++) {
+        linePath.lineTo(points[i].dx, points[i].dy);
+      }
+
+      final linePaint = Paint()
+        ..color = color
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      canvas.drawPath(linePath, linePaint);
+    }
+
+    // Draw points
+    for (int i = 0; i < points.length; i++) {
+      final isLast = i == points.length - 1;
+      final point = points[i];
+      final value = data[i].totalKm;
+
+      if (value > 0) {
+        final pointPaint = Paint()
+          ..color = color
+          ..style = PaintingStyle.fill;
+        canvas.drawCircle(point, isLast ? 5 : 3, pointPaint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
 }
 
 class _ActivityTypeCard extends StatelessWidget {
