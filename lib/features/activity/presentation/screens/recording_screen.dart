@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Size;
 import 'package:tracker_deportivo/data/services/location_service.dart';
+import 'package:tracker_deportivo/data/services/notification_service.dart';
 import 'package:tracker_deportivo/features/activity/presentation/providers/activity_provider.dart';
 import 'package:tracker_deportivo/features/activity/presentation/screens/share_summary_screen.dart';
 
@@ -45,6 +46,8 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
     await mapboxMap.logo.updateSettings(LogoSettings(enabled: false));
     await mapboxMap.attribution.updateSettings(AttributionSettings(enabled: false));
 
+    // Wait for map style to fully load before enabling 3D
+    await Future.delayed(const Duration(milliseconds: 500));
     if (_is3DEnabled) await _enable3DTerrain();
 
     final locationService = ref.read(locationServiceProvider);
@@ -183,6 +186,15 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
       if (previous?.trackPoints.length != next.trackPoints.length) {
         _updateTrackOnMap(next.trackPoints);
       }
+      // Update notification on track change or status change
+      if (next.status == ActivityStatus.recording || next.status == ActivityStatus.paused) {
+        NotificationService.updateStats(
+          distance: next.formattedDistance,
+          duration: next.formattedDuration,
+          pace: next.currentPace,
+          isPaused: next.status == ActivityStatus.paused,
+        );
+      }
     });
 
     return Scaffold(
@@ -315,6 +327,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                     color: (isRecording || isPaused) ? const Color(0xFFC9463D) : const Color(0xFF8B9A6B),
                     onPressed: () async {
                       if (isRecording || isPaused) {
+                        await NotificationService.cancel();
                         await ref.read(activityProvider.notifier).stopActivity();
                         _showSummary(context);
                       } else {
@@ -383,6 +396,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('No', style: TextStyle(color: Color(0xFF8B9A6B)))),
           TextButton(onPressed: () async {
+            await NotificationService.cancel();
             await ref.read(activityProvider.notifier).resetActivity();
             Navigator.of(context).pop();
             Navigator.of(context).pop();
