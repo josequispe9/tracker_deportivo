@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,6 +60,14 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
 
   void _onMapCreated(MapboxMap mapboxMap) async {
     _mapboxMap = mapboxMap;
+
+    // Hide map ornaments
+    await mapboxMap.scaleBar.updateSettings(ScaleBarSettings(enabled: false));
+    await mapboxMap.logo.updateSettings(LogoSettings(enabled: false));
+    await mapboxMap.attribution.updateSettings(AttributionSettings(enabled: false));
+
+    // Wait for map style to fully load before enabling 3D
+    await Future.delayed(const Duration(milliseconds: 500));
 
     if (_trackPoints.isNotEmpty) {
       // Add track line
@@ -201,80 +210,109 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
               ),
             ),
 
-            // 3D Map
+            // Scrollable content (map + stats)
             Expanded(
-              flex: 2,
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF3D3D36))),
-                clipBehavior: Clip.antiAlias,
-                child: _loading
-                    ? const Center(child: CircularProgressIndicator(color: Color(0xFFD4A84B)))
-                    : _trackPoints.isEmpty
-                        ? const Center(child: Text('Sin datos de track', style: TextStyle(color: Color(0xFF6B6B65))))
-                        : MapWidget(
-                            key: ValueKey('detail-map-$_is3DEnabled'),
-                            styleUri: 'mapbox://styles/mapbox/outdoors-v12',
-                            cameraOptions: CameraOptions(
-                              center: Point(coordinates: Position(-58.3816, -34.6037)),
-                              zoom: 14.0,
-                              pitch: _is3DEnabled ? 45.0 : 0.0,
-                            ),
-                            onMapCreated: _onMapCreated,
-                          ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Stats
-            Expanded(
-              flex: 1,
               child: SingleChildScrollView(
-                child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 16),
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(color: const Color(0xFF1C1C1A), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF3D3D36))),
-                  child: Column(children: [
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                      _buildStat('DISTANCIA', activity.formattedDistance, 'KM'),
-                      Container(width: 1, height: 40, color: const Color(0xFF3D3D36)),
-                      _buildStat('TIEMPO', activity.formattedDuration, ''),
-                      Container(width: 1, height: 40, color: const Color(0xFF3D3D36)),
-                      _buildStat('PACE', activity.formattedPace, '/KM'),
-                    ]),
+                child: Column(
+                  children: [
+                    // 3D Map
+                    Container(
+                      height: 300,
+                      margin: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF3D3D36))),
+                      clipBehavior: Clip.antiAlias,
+                      child: _loading
+                          ? const Center(child: CircularProgressIndicator(color: Color(0xFFD4A84B)))
+                          : _trackPoints.isEmpty
+                              ? const Center(child: Text('Sin datos de track', style: TextStyle(color: Color(0xFF6B6B65))))
+                              : MapWidget(
+                                  key: ValueKey('detail-map-$_is3DEnabled'),
+                                  styleUri: 'mapbox://styles/mapbox/outdoors-v12',
+                                  cameraOptions: CameraOptions(
+                                    center: Point(coordinates: Position(-58.3816, -34.6037)),
+                                    zoom: 14.0,
+                                    pitch: _is3DEnabled ? 45.0 : 0.0,
+                                  ),
+                                  onMapCreated: _onMapCreated,
+                                ),
+                    ),
+
                     const SizedBox(height: 16),
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                      if (activity.avgCadence != null) _buildMiniStat('CADENCIA', '${activity.avgCadence} spm'),
-                      if (activity.maxAltitude != null) _buildMiniStat('ALT MAX', '${activity.maxAltitude!.toStringAsFixed(0)}m'),
-                      if (activity.minAltitude != null) _buildMiniStat('ALT MIN', '${activity.minAltitude!.toStringAsFixed(0)}m'),
-                      if (activity.maxAltitude != null && activity.minAltitude != null)
-                        _buildMiniStat('DESNIVEL', '${(activity.maxAltitude! - activity.minAltitude!).toStringAsFixed(0)}m'),
-                    ]),
-                    // Elevation profile
-                    if (_trackPoints.isNotEmpty && _trackPoints.any((p) => p.altitude != null)) ...[
-                      const SizedBox(height: 16),
-                      const Divider(color: Color(0xFF3D3D36), height: 1),
-                      const SizedBox(height: 12),
-                      const Align(alignment: Alignment.centerLeft, child: Text('ELEVACION', style: TextStyle(fontSize: 10, color: Color(0xFF6B6B65), letterSpacing: 1))),
-                      const SizedBox(height: 8),
-                      SizedBox(height: 60, child: CustomPaint(size: const Size(double.infinity, 60), painter: ElevationPainter(_trackPoints))),
-                    ],
-                    // Splits con barras estilo Strava
-                    if (_splits.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      const Divider(color: Color(0xFF3D3D36), height: 1),
-                      const SizedBox(height: 12),
-                      const Align(alignment: Alignment.centerLeft, child: Text('SPLITS', style: TextStyle(fontSize: 10, color: Color(0xFF6B6B65), letterSpacing: 1))),
-                      const SizedBox(height: 12),
-                      _buildSplitsBars(),
-                    ],
-                  ]),
+
+                    // Stats
+                    Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 16),
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(color: const Color(0xFF1C1C1A), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF3D3D36))),
+                      child: Column(children: [
+                        // Perceived effort at top
+                        if (activity.perceivedEffort != null) ...[
+                          _buildEffortBar(activity.perceivedEffort!),
+                          const SizedBox(height: 16),
+                          const Divider(color: Color(0xFF3D3D36), height: 1),
+                          const SizedBox(height: 16),
+                        ],
+                        Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                          _buildStat('DISTANCIA', activity.formattedDistance, 'KM'),
+                          Container(width: 1, height: 40, color: const Color(0xFF3D3D36)),
+                          _buildStat('TIEMPO', activity.formattedDuration, ''),
+                          Container(width: 1, height: 40, color: const Color(0xFF3D3D36)),
+                          _buildStat('PACE', activity.formattedPace, '/KM'),
+                        ]),
+                        const SizedBox(height: 16),
+                        Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                          if (activity.avgCadence != null) _buildMiniStat('CADENCIA', '${activity.avgCadence} spm'),
+                          if (activity.maxAltitude != null) _buildMiniStat('ALT MAX', '${activity.maxAltitude!.toStringAsFixed(0)}m'),
+                          if (activity.minAltitude != null) _buildMiniStat('ALT MIN', '${activity.minAltitude!.toStringAsFixed(0)}m'),
+                          if (activity.maxAltitude != null && activity.minAltitude != null)
+                            _buildMiniStat('DESNIVEL', '${(activity.maxAltitude! - activity.minAltitude!).toStringAsFixed(0)}m'),
+                        ]),
+                        // Elevation + Pace profile (Strava style)
+                        if (_trackPoints.length > 1) ...[
+                          const SizedBox(height: 16),
+                          const Divider(color: Color(0xFF3D3D36), height: 1),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Container(width: 8, height: 3, decoration: BoxDecoration(color: const Color(0xFF8B9A6B), borderRadius: BorderRadius.circular(2))),
+                              const SizedBox(width: 6),
+                              const Text('ELEVACIÓN', style: TextStyle(fontSize: 9, color: Color(0xFF6B6B65), letterSpacing: 1)),
+                              const SizedBox(width: 16),
+                              Container(width: 8, height: 3, decoration: BoxDecoration(color: const Color(0xFFD4A84B), borderRadius: BorderRadius.circular(2))),
+                              const SizedBox(width: 6),
+                              const Text('PACE', style: TextStyle(fontSize: 9, color: Color(0xFF6B6B65), letterSpacing: 1)),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(height: 100, child: CustomPaint(size: const Size(double.infinity, 100), painter: ElevationPacePainter(_trackPoints))),
+                        ],
+                        // Splits con barras estilo Strava
+                        if (_splits.isNotEmpty) ...[
+                          const SizedBox(height: 16),
+                          const Divider(color: Color(0xFF3D3D36), height: 1),
+                          const SizedBox(height: 12),
+                          const Align(alignment: Alignment.centerLeft, child: Text('SPLITS', style: TextStyle(fontSize: 10, color: Color(0xFF6B6B65), letterSpacing: 1))),
+                          const SizedBox(height: 12),
+                          _buildSplitsBars(),
+                        ],
+                        // Additional data
+                        const SizedBox(height: 16),
+                        const Divider(color: Color(0xFF3D3D36), height: 1),
+                        const SizedBox(height: 12),
+                        const Align(alignment: Alignment.centerLeft, child: Text('DATOS', style: TextStyle(fontSize: 10, color: Color(0xFF6B6B65), letterSpacing: 1))),
+                        const SizedBox(height: 12),
+                        _buildDataRow('Velocidad promedio', '${((activity.avgSpeed ?? 0) * 3.6).toStringAsFixed(1)} km/h'),
+                        _buildDataRow('Puntos GPS', '${activity.pointsCount}'),
+                        _buildDataRow('Incluir en estadísticas', activity.includeInStats ? 'Sí' : 'No'),
+                        _buildDataRow('Favorito', activity.isFavorite ? 'Sí' : 'No'),
+                      ]),
+                    ),
+
+                    const SizedBox(height: 16),
+                  ],
                 ),
               ),
             ),
-
-            const SizedBox(height: 16),
           ],
         ),
       ),
@@ -298,6 +336,61 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
       const SizedBox(height: 2),
       Text(value, style: const TextStyle(fontSize: 12, color: Color(0xFFE8E4DB), fontFamily: 'monospace', fontWeight: FontWeight.w600)),
     ]);
+  }
+
+  Widget _buildEffortBar(int effort) {
+    final labels = ['Muy fácil', 'Fácil', 'Ligero', 'Moderado', 'Algo difícil', 'Difícil', 'Muy difícil', 'Intenso', 'Muy intenso', 'Máximo'];
+    final color = _getEffortColor(effort);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text('ESFUERZO PERCIBIDO', style: TextStyle(fontSize: 10, color: Color(0xFF6B6B65), letterSpacing: 1)),
+            Text(labels[effort - 1], style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: List.generate(10, (i) {
+            final e = i + 1;
+            final isSelected = e <= effort;
+            return Expanded(
+              child: Container(
+                height: 6,
+                margin: EdgeInsets.only(right: i < 9 ? 3 : 0),
+                decoration: BoxDecoration(
+                  color: isSelected ? _getEffortColor(e) : const Color(0xFF3D3D36),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            );
+          }),
+        ),
+      ],
+    );
+  }
+
+  Color _getEffortColor(int effort) {
+    if (effort <= 3) return const Color(0xFF8B9A6B);
+    if (effort <= 5) return const Color(0xFFD4A84B);
+    if (effort <= 7) return const Color(0xFFE07B39);
+    return const Color(0xFFC9463D);
+  }
+
+  Widget _buildDataRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF6B6B65))),
+          Text(value, style: const TextStyle(fontSize: 11, color: Color(0xFFE8E4DB), fontFamily: 'monospace')),
+        ],
+      ),
+    );
   }
 
   String _formatDate(DateTime date) {
@@ -395,56 +488,120 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
   }
 }
 
-class ElevationPainter extends CustomPainter {
+class ElevationPacePainter extends CustomPainter {
   final List<TrackPoint> points;
+  static const elevationColor = Color(0xFF8B9A6B);
+  static const paceColor = Color(0xFFD4A84B);
 
-  ElevationPainter(this.points);
+  ElevationPacePainter(this.points);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final altitudes = points.where((p) => p.altitude != null).map((p) => p.altitude!).toList();
-    if (altitudes.length < 2) return;
+    if (points.length < 2) return;
 
-    final minAlt = altitudes.reduce((a, b) => a < b ? a : b);
-    final maxAlt = altitudes.reduce((a, b) => a > b ? a : b);
-    final range = maxAlt - minAlt;
-    if (range < 1) return;
+    // Calculate pace for each segment (sample every N points for smoothing)
+    final sampleRate = (points.length / 50).ceil().clamp(1, 20);
+    final paces = <double>[];
+    final altitudes = <double>[];
 
-    final path = ui.Path();
-    final fillPath = ui.Path();
+    for (int i = 0; i < points.length; i += sampleRate) {
+      // Altitude
+      if (points[i].altitude != null) {
+        altitudes.add(points[i].altitude!);
+      }
 
-    for (int i = 0; i < altitudes.length; i++) {
-      final x = (i / (altitudes.length - 1)) * size.width;
-      final y = size.height - ((altitudes[i] - minAlt) / range) * size.height;
-
-      if (i == 0) {
-        path.moveTo(x, y);
-        fillPath.moveTo(x, size.height);
-        fillPath.lineTo(x, y);
-      } else {
-        path.lineTo(x, y);
-        fillPath.lineTo(x, y);
+      // Pace (time per distance)
+      if (i > 0) {
+        final prevIdx = (i - sampleRate).clamp(0, points.length - 1);
+        final timeDiff = points[i].timestamp.difference(points[prevIdx].timestamp).inSeconds;
+        final dist = _haversine(points[prevIdx], points[i]);
+        if (dist > 0.001) { // At least 1 meter
+          final pace = timeDiff / dist; // seconds per km
+          paces.add(pace.clamp(120, 1200)); // Clamp between 2:00 and 20:00 min/km
+        }
       }
     }
 
-    fillPath.lineTo(size.width, size.height);
-    fillPath.close();
+    // Draw elevation (bottom layer, filled)
+    if (altitudes.length > 1) {
+      final minAlt = altitudes.reduce((a, b) => a < b ? a : b);
+      final maxAlt = altitudes.reduce((a, b) => a > b ? a : b);
+      final altRange = maxAlt - minAlt;
 
-    final fillPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0x408B9A6B), Color(0x008B9A6B)],
-      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
-    canvas.drawPath(fillPath, fillPaint);
+      if (altRange >= 1) {
+        final fillPath = ui.Path();
+        fillPath.moveTo(0, size.height);
 
-    final linePaint = Paint()
-      ..color = const Color(0xFF8B9A6B)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(path, linePaint);
+        for (int i = 0; i < altitudes.length; i++) {
+          final x = (i / (altitudes.length - 1)) * size.width;
+          final y = size.height - ((altitudes[i] - minAlt) / altRange) * size.height * 0.8;
+          fillPath.lineTo(x, y);
+        }
+
+        fillPath.lineTo(size.width, size.height);
+        fillPath.close();
+
+        final fillPaint = Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x308B9A6B), Color(0x058B9A6B)],
+          ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+        canvas.drawPath(fillPath, fillPaint);
+
+        // Elevation line
+        final elevPath = ui.Path();
+        for (int i = 0; i < altitudes.length; i++) {
+          final x = (i / (altitudes.length - 1)) * size.width;
+          final y = size.height - ((altitudes[i] - minAlt) / altRange) * size.height * 0.8;
+          if (i == 0) elevPath.moveTo(x, y);
+          else elevPath.lineTo(x, y);
+        }
+
+        canvas.drawPath(elevPath, Paint()
+          ..color = elevationColor
+          ..strokeWidth = 1.5
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round);
+      }
+    }
+
+    // Draw pace line (top layer)
+    if (paces.length > 1) {
+      final minPace = paces.reduce((a, b) => a < b ? a : b);
+      final maxPace = paces.reduce((a, b) => a > b ? a : b);
+      final paceRange = maxPace - minPace;
+
+      if (paceRange > 0) {
+        final pacePath = ui.Path();
+
+        for (int i = 0; i < paces.length; i++) {
+          final x = (i / (paces.length - 1)) * size.width;
+          // Invert pace (lower pace = faster = higher on chart)
+          final y = size.height * 0.1 + ((paces[i] - minPace) / paceRange) * size.height * 0.7;
+          if (i == 0) pacePath.moveTo(x, y);
+          else pacePath.lineTo(x, y);
+        }
+
+        canvas.drawPath(pacePath, Paint()
+          ..color = paceColor
+          ..strokeWidth = 2
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round);
+      }
+    }
   }
+
+  double _haversine(TrackPoint p1, TrackPoint p2) {
+    const r = 6371.0; // Earth radius in km
+    final dLat = _toRad(p2.latitude - p1.latitude);
+    final dLon = _toRad(p2.longitude - p1.longitude);
+    final a = sin(dLat / 2) * sin(dLat / 2) +
+        cos(_toRad(p1.latitude)) * cos(_toRad(p2.latitude)) * sin(dLon / 2) * sin(dLon / 2);
+    return r * 2 * atan2(sqrt(a), sqrt(1 - a));
+  }
+
+  double _toRad(double deg) => deg * pi / 180;
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;

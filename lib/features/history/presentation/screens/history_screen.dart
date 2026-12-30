@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tracker_deportivo/data/services/database_service.dart';
+import 'package:tracker_deportivo/data/services/location_service.dart';
 import 'package:tracker_deportivo/data/services/sync_service.dart';
 import 'package:tracker_deportivo/features/activity/presentation/providers/activity_provider.dart';
 import 'package:tracker_deportivo/features/history/presentation/screens/activity_detail_screen.dart';
@@ -17,6 +18,7 @@ class HistoryScreen extends ConsumerStatefulWidget {
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   List<ActivityRecord> _activities = [];
+  Map<String, List<TrackPoint>> _trackPointsCache = {};
   bool _loading = true;
   bool _syncing = false;
 
@@ -29,8 +31,17 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   Future<void> _loadActivities() async {
     final db = ref.read(databaseServiceProvider);
     final activities = await db.getActivities();
+
+    // Load track points for thumbnails
+    final cache = <String, List<TrackPoint>>{};
+    for (final activity in activities) {
+      final points = await db.getTrackPoints(activity.id);
+      cache[activity.id] = points;
+    }
+
     setState(() {
       _activities = activities;
+      _trackPointsCache = cache;
       _loading = false;
     });
   }
@@ -237,8 +248,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   }
 
   Widget _buildActivityCard(ActivityRecord activity) {
-    final icon = _getActivityIcon(activity.type);
     final color = _getActivityColor(activity.type);
+    final trackPoints = _trackPointsCache[activity.id] ?? [];
 
     return Dismissible(
       key: Key(activity.id),
@@ -269,15 +280,46 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           ),
           child: Row(
             children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border(left: BorderSide(color: color, width: 3)),
-                ),
-                child: Icon(icon, color: color, size: 24),
+              Stack(
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2A2A26),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFF3D3D36)),
+                    ),
+                    child: trackPoints.length > 1
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(5),
+                            child: CustomPaint(
+                              size: const Size(56, 56),
+                              painter: _TrackThumbnailPainter(trackPoints, color),
+                            ),
+                          )
+                        : Icon(_getActivityIcon(activity.type), color: color, size: 24),
+                  ),
+                  if (activity.perceivedEffort != null)
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: _getEffortColor(activity.perceivedEffort!),
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(4),
+                            bottomRight: Radius.circular(5),
+                          ),
+                        ),
+                        child: Text(
+                          '${activity.perceivedEffort}',
+                          style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -550,4 +592,81 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   String _formatDate(DateTime date) {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
+
+  Color _getEffortColor(int effort) {
+    if (effort <= 3) return const Color(0xFF8B9A6B);
+    if (effort <= 5) return const Color(0xFFD4A84B);
+    if (effort <= 7) return const Color(0xFFE07B39);
+    return const Color(0xFFC9463D);
+  }
+}
+
+class _TrackThumbnailPainter extends CustomPainter {
+  final List<TrackPoint> points;
+  final Color color;
+
+  _TrackThumbnailPainter(this.points, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+
+    // Find bounds
+    double minLat = points.first.latitude;
+    double maxLat = points.first.latitude;
+    double minLon = points.first.longitude;
+    double maxLon = points.first.longitude;
+
+    for (final p in points) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLon) minLon = p.longitude;
+      if (p.longitude > maxLon) maxLon = p.longitude;
+    }
+
+    final latRange = maxLat - minLat;
+    final lonRange = maxLon - minLon;
+    final range = latRange > lonRange ? latRange : lonRange;
+    if (range == 0) return;
+
+    // Add padding
+    final padding = 6.0;
+    final drawWidth = size.width - padding * 2;
+    final drawHeight = size.height - padding * 2;
+
+    // Calculate scale to fit
+    final scale = (drawWidth < drawHeight ? drawWidth : drawHeight) / range;
+    final centerLat = (minLat + maxLat) / 2;
+    final centerLon = (minLon + maxLon) / 2;
+
+    // Draw track
+    final path = Path();
+    for (int i = 0; i < points.length; i++) {
+      final x = padding + drawWidth / 2 + (points[i].longitude - centerLon) * scale;
+      final y = padding + drawHeight / 2 - (points[i].latitude - centerLat) * scale;
+
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawPath(path, paint);
+
+    // Draw start point
+    final startX = padding + drawWidth / 2 + (points.first.longitude - centerLon) * scale;
+    final startY = padding + drawHeight / 2 - (points.first.latitude - centerLat) * scale;
+    canvas.drawCircle(Offset(startX, startY), 3, Paint()..color = const Color(0xFF8B9A6B));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

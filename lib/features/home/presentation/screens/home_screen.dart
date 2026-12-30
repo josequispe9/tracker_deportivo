@@ -18,7 +18,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   List<WeekData> _hikingData = [];
   double _runningThisWeek = 0;
   double _hikingThisWeek = 0;
-  bool _useFakeData = true; // TODO: set to false for production
+  bool _useFakeData = false;
 
   @override
   void initState() {
