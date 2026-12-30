@@ -1,8 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:tracker_deportivo/features/home/presentation/screens/home_screen.dart';
+import 'package:tracker_deportivo/features/home/presentation/screens/main_screen.dart';
 import 'package:tracker_deportivo/features/activity/presentation/screens/recording_screen.dart';
-import 'package:tracker_deportivo/features/history/presentation/screens/history_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -10,8 +9,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/',
-        name: 'home',
-        builder: (context, state) => const HomeScreen(),
+        name: 'main',
+        builder: (context, state) => const MainScreen(),
       ),
       GoRoute(
         path: '/record/:type',
@@ -20,11 +19,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final type = state.pathParameters['type'] ?? 'running';
           return RecordingScreen(activityType: type);
         },
-      ),
-      GoRoute(
-        path: '/history',
-        name: 'history',
-        builder: (context, state) => const HistoryScreen(),
       ),
     ],
   );

@@ -6,7 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tracker_deportivo/core/constants/secrets.dart';
 import 'package:tracker_deportivo/core/constants/supabase_config.dart';
 import 'package:tracker_deportivo/core/theme/app_theme.dart';
-import 'package:tracker_deportivo/features/home/presentation/screens/home_screen.dart';
+import 'package:tracker_deportivo/features/home/presentation/screens/main_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -46,7 +46,7 @@ class TrackerDeportivoApp extends ConsumerWidget {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ThemeMode.dark,
-      home: const HomeScreen(),
+      home: const MainScreen(),
     );
   }
 }

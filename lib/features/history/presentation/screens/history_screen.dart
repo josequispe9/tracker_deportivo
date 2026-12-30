@@ -7,7 +7,9 @@ import 'package:tracker_deportivo/features/activity/presentation/providers/activ
 import 'package:tracker_deportivo/features/history/presentation/screens/activity_detail_screen.dart';
 
 class HistoryScreen extends ConsumerStatefulWidget {
-  const HistoryScreen({super.key});
+  final bool embedded;
+
+  const HistoryScreen({super.key, this.embedded = false});
 
   @override
   ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
@@ -54,6 +56,51 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.embedded) {
+      return Scaffold(
+        backgroundColor: const Color(0xFF1C1C1A),
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'HISTORIAL',
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFFE8E4DB),
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    IconButton(
+                      icon: _syncing
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFD4A84B)))
+                        : const Icon(Icons.cloud_upload_outlined, color: Color(0xFF6B6B65)),
+                      onPressed: _syncing ? null : _syncToCloud,
+                      tooltip: 'Sincronizar con la nube',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator(color: Color(0xFFD4A84B)))
+                    : _activities.isEmpty
+                        ? _buildEmptyState()
+                        : _buildActivityList(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFF131311),
       appBar: AppBar(
