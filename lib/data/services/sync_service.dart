@@ -180,12 +180,24 @@ class SyncService {
         }
 
         try {
-          // Download track points
-          final trackPoints = await _supabase
-              .from('track_points')
-              .select('*')
-              .eq('activity_id', activityId)
-              .order('sequence');
+          // Download track points with pagination (Supabase limits to 1000 by default)
+          final trackPoints = <Map<String, dynamic>>[];
+          int offset = 0;
+          const pageSize = 1000;
+
+          while (true) {
+            final page = await _supabase
+                .from('track_points')
+                .select('*')
+                .eq('activity_id', activityId)
+                .order('sequence')
+                .range(offset, offset + pageSize - 1);
+
+            trackPoints.addAll(List<Map<String, dynamic>>.from(page));
+
+            if (page.length < pageSize) break;
+            offset += pageSize;
+          }
 
           // Download splits
           final splits = await _supabase

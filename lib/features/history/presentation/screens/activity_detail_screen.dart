@@ -40,10 +40,19 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
   Future<void> _loadData() async {
     final db = ref.read(databaseServiceProvider);
     final points = await db.getTrackPoints(widget.activity.id);
-    final splits = await db.getSplits(widget.activity.id);
+    var splits = await db.getSplits(widget.activity.id);
     final records = await db.getRecordsForActivity(widget.activity.id);
     final efforts = db.calculateBestEfforts(points);
     final splitIndices = _calculateSplitIndices(points);
+
+    // Calculate expected number of splits based on distance
+    final expectedSplits = (widget.activity.distanceMeters / 1000).floor();
+
+    // If splits are missing or incomplete, calculate from track points
+    if (splits.length < expectedSplits && points.length > 10) {
+      splits = _calculateSplitsFromPoints(points);
+    }
+
     setState(() {
       _trackPoints = points;
       _splits = splits;
@@ -52,6 +61,32 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
       _splitIndices = splitIndices;
       _loading = false;
     });
+  }
+
+  List<SplitRecord> _calculateSplitsFromPoints(List<TrackPoint> points) {
+    if (points.length < 2) return [];
+
+    final splits = <SplitRecord>[];
+    double totalDistance = 0;
+    int currentKm = 1;
+    DateTime? kmStartTime = points.first.timestamp;
+
+    for (int i = 1; i < points.length; i++) {
+      final dist = _haversineDistance(points[i - 1], points[i]);
+      totalDistance += dist;
+
+      while (totalDistance >= currentKm * 1000) {
+        final kmEndTime = points[i].timestamp;
+        if (kmStartTime != null) {
+          final splitSeconds = kmEndTime.difference(kmStartTime).inSeconds;
+          splits.add(SplitRecord(kmNumber: currentKm, timeSeconds: splitSeconds));
+        }
+        kmStartTime = kmEndTime;
+        currentKm++;
+      }
+    }
+
+    return splits;
   }
 
   Map<int, (int, int)> _calculateSplitIndices(List<TrackPoint> points) {
@@ -848,9 +883,9 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
               padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
               margin: const EdgeInsets.only(bottom: 4),
               decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFF00FF00).withOpacity(0.15) : Colors.transparent,
+                color: isSelected ? const Color(0xFF5A7A4A).withOpacity(0.15) : Colors.transparent,
                 borderRadius: BorderRadius.circular(6),
-                border: isSelected ? Border.all(color: const Color(0xFF00FF00), width: 1.5) : null,
+                border: isSelected ? Border.all(color: const Color(0xFF5A7A4A), width: 1.5) : null,
               ),
               child: Row(
                 children: [
@@ -862,7 +897,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: isSelected ? const Color(0xFF00FF00) : const Color(0xFFD4A84B),
+                        color: isSelected ? const Color(0xFF8B9A6B) : const Color(0xFFD4A84B),
                       ),
                     ),
                   ),
@@ -874,7 +909,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: isSelected ? const Color(0xFF00FF00) : const Color(0xFFE8E4DB),
+                        color: isSelected ? const Color(0xFF8B9A6B) : const Color(0xFFE8E4DB),
                         fontFamily: 'monospace',
                       ),
                     ),
@@ -886,7 +921,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                       '${effort.formattedPace}/km',
                       style: TextStyle(
                         fontSize: 12,
-                        color: isSelected ? const Color(0xFF00FF00) : const Color(0xFF8B9A6B),
+                        color: isSelected ? const Color(0xFF8B9A6B) : const Color(0xFF8B9A6B),
                         fontFamily: 'monospace',
                       ),
                     ),
@@ -898,7 +933,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                       style: TextStyle(
                         fontSize: 12,
                         color: isSelected
-                            ? const Color(0xFF00FF00)
+                            ? const Color(0xFF8B9A6B)
                             : (elevChange >= 0 ? const Color(0xFF8B9A6B) : const Color(0xFFD4A84B)),
                         fontFamily: 'monospace',
                       ),
@@ -935,7 +970,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
         final isFaster = split.timeSeconds < avgPace;
         final isSelected = _selectedSplitKm == split.kmNumber;
         final barColor = isSelected
-            ? const Color(0xFF00FF00) // Verde brillante - seleccionado
+            ? const Color(0xFF5A7A4A) // Verde sutil - seleccionado
             : (isFaster
                 ? const Color(0xFF8B9A6B) // Verde - más rápido
                 : const Color(0xFFD4A84B)); // Amarillo - más lento
@@ -947,7 +982,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
             margin: const EdgeInsets.only(bottom: 8),
             padding: EdgeInsets.all(isSelected ? 4 : 0),
             decoration: BoxDecoration(
-              border: isSelected ? Border.all(color: const Color(0xFF00FF00), width: 2) : null,
+              border: isSelected ? Border.all(color: const Color(0xFF5A7A4A), width: 1.5) : null,
               borderRadius: BorderRadius.circular(6),
             ),
             child: Row(
@@ -959,7 +994,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                     '${split.kmNumber}',
                     style: TextStyle(
                       fontSize: 12,
-                      color: isSelected ? const Color(0xFF00FF00) : const Color(0xFF6B6B65),
+                      color: isSelected ? const Color(0xFF8B9A6B) : const Color(0xFF6B6B65),
                       fontFamily: 'monospace',
                       fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                     ),
@@ -1001,7 +1036,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                     split.formattedPace,
                     style: TextStyle(
                       fontSize: 14,
-                      color: isSelected ? const Color(0xFF00FF00) : const Color(0xFFE8E4DB),
+                      color: isSelected ? const Color(0xFF8B9A6B) : const Color(0xFFE8E4DB),
                       fontFamily: 'monospace',
                       fontWeight: FontWeight.w600,
                     ),
@@ -1017,35 +1052,46 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
   }
 
   Widget _buildElevationPaceChart() {
-    // Calculate total distance and min/max for axes
-    double totalDistanceKm = 0;
+    // Calculate total distance in km and min/max for axes
+    double totalDistanceMeters = 0;
     double minElev = double.infinity, maxElev = double.negativeInfinity;
     double minPace = double.infinity, maxPace = double.negativeInfinity;
 
-    final sampleRate = (_trackPoints.length / 50).ceil().clamp(1, 20);
-
-    for (int i = 0; i < _trackPoints.length; i++) {
-      if (i > 0) {
-        totalDistanceKm += _haversineDistance(_trackPoints[i - 1], _trackPoints[i]);
-      }
+    // Calculate total distance
+    for (int i = 1; i < _trackPoints.length; i++) {
+      totalDistanceMeters += _haversineDistance(_trackPoints[i - 1], _trackPoints[i]);
     }
+    final totalDistanceKm = totalDistanceMeters / 1000;
+
+    // Sample points for chart
+    final sampleRate = (_trackPoints.length / 80).ceil().clamp(1, 30);
 
     for (int i = 0; i < _trackPoints.length; i += sampleRate) {
       if (_trackPoints[i].altitude != null) {
-        minElev = minElev > _trackPoints[i].altitude! ? _trackPoints[i].altitude! : minElev;
-        maxElev = maxElev < _trackPoints[i].altitude! ? _trackPoints[i].altitude! : maxElev;
+        if (_trackPoints[i].altitude! < minElev) minElev = _trackPoints[i].altitude!;
+        if (_trackPoints[i].altitude! > maxElev) maxElev = _trackPoints[i].altitude!;
       }
 
       if (i > 0) {
         final prevIdx = (i - sampleRate).clamp(0, _trackPoints.length - 1);
         final timeDiff = _trackPoints[i].timestamp.difference(_trackPoints[prevIdx].timestamp).inSeconds;
-        final dist = _haversineDistance(_trackPoints[prevIdx], _trackPoints[i]);
-        if (dist > 0.001) {
-          final pace = (timeDiff / dist).clamp(120.0, 1200.0);
-          minPace = minPace > pace ? pace : minPace;
-          maxPace = maxPace < pace ? pace : maxPace;
+        final distMeters = _haversineDistance(_trackPoints[prevIdx], _trackPoints[i]);
+        if (distMeters > 10) { // At least 10 meters for meaningful pace
+          final paceSecPerKm = (timeDiff / distMeters) * 1000; // Convert to sec/km
+          if (paceSecPerKm >= 120 && paceSecPerKm <= 1200) { // Between 2:00 and 20:00 min/km
+            if (paceSecPerKm < minPace) minPace = paceSecPerKm;
+            if (paceSecPerKm > maxPace) maxPace = paceSecPerKm;
+          }
         }
       }
+    }
+
+    // Handle edge case where min/max are equal or invalid
+    if (minPace == double.infinity) minPace = 300;
+    if (maxPace == double.negativeInfinity) maxPace = 600;
+    if (maxPace - minPace < 30) {
+      minPace -= 30;
+      maxPace += 30;
     }
 
     String formatPace(double secPerKm) {
@@ -1054,40 +1100,40 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
       return '$mins:${secs.toString().padLeft(2, '0')}';
     }
 
+    // Create X axis labels in km
     final distLabels = <String>[];
-    final stepKm = (totalDistanceKm / 4).ceilToDouble();
     for (int i = 0; i <= 4; i++) {
-      final km = (i * stepKm).clamp(0, totalDistanceKm);
-      distLabels.add('${km.toStringAsFixed(0)}');
+      final km = (totalDistanceKm * i / 4);
+      distLabels.add('${km.toStringAsFixed(1)}');
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          height: 180,
+          height: 220, // Taller chart
           child: Row(
             children: [
-              // Left Y axis labels (Pace)
+              // Left Y axis labels (Pace) - inverted: fast at top, slow at bottom
               SizedBox(
-                width: 32,
+                width: 36,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     const SizedBox(height: 4),
-                    Text(formatPace(minPace), style: const TextStyle(fontSize: 7, color: Color(0xFFD4A84B), fontFamily: 'monospace')),
-                    Text(formatPace((minPace + maxPace) / 2), style: const TextStyle(fontSize: 7, color: Color(0xFFD4A84B), fontFamily: 'monospace')),
-                    Text(formatPace(maxPace), style: const TextStyle(fontSize: 7, color: Color(0xFFD4A84B), fontFamily: 'monospace')),
-                    const SizedBox(height: 14),
+                    Text(formatPace(minPace), style: const TextStyle(fontSize: 8, color: Color(0xFFD4A84B), fontFamily: 'monospace')),
+                    Text(formatPace((minPace + maxPace) / 2), style: const TextStyle(fontSize: 8, color: Color(0xFFD4A84B), fontFamily: 'monospace')),
+                    Text(formatPace(maxPace), style: const TextStyle(fontSize: 8, color: Color(0xFFD4A84B), fontFamily: 'monospace')),
+                    const SizedBox(height: 18),
                   ],
                 ),
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 4),
               // Chart with frame
               Expanded(
                 child: CustomPaint(
-                  size: const Size(double.infinity, 180),
+                  size: const Size(double.infinity, 220),
                   painter: ElevationPacePainter(
                     _trackPoints,
                     totalDistanceKm: totalDistanceKm,
@@ -1104,36 +1150,35 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 2),
+              const SizedBox(width: 4),
               // Right Y axis labels (Elevation)
               SizedBox(
-                width: 28,
+                width: 32,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: 4),
-                    Text('${maxElev.toStringAsFixed(0)}', style: const TextStyle(fontSize: 7, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
-                    Text('${((minElev + maxElev) / 2).toStringAsFixed(0)}', style: const TextStyle(fontSize: 7, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
-                    Text('${minElev.toStringAsFixed(0)}', style: const TextStyle(fontSize: 7, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
-                    const SizedBox(height: 14),
+                    Text('${maxElev.toStringAsFixed(0)}m', style: const TextStyle(fontSize: 8, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+                    Text('${((minElev + maxElev) / 2).toStringAsFixed(0)}m', style: const TextStyle(fontSize: 8, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+                    Text('${minElev.toStringAsFixed(0)}m', style: const TextStyle(fontSize: 8, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+                    const SizedBox(height: 18),
                   ],
                 ),
               ),
             ],
           ),
         ),
-        // X axis labels
+        // X axis labels with km unit
         Padding(
-          padding: const EdgeInsets.only(left: 34, right: 30),
+          padding: const EdgeInsets.only(left: 40, right: 36),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: distLabels.map((l) => Text(l, style: const TextStyle(fontSize: 7, color: Color(0xFF6B6B65), fontFamily: 'monospace'))).toList(),
+            children: distLabels.map((l) => Text('$l', style: const TextStyle(fontSize: 8, color: Color(0xFF6B6B65), fontFamily: 'monospace'))).toList(),
           ),
         ),
-        const SizedBox(height: 2),
-        // X axis label
-        const Center(child: Text('DISTANCIA (km)', style: TextStyle(fontSize: 7, color: Color(0xFF6B6B65), letterSpacing: 1))),
+        const SizedBox(height: 4),
+        const Center(child: Text('km', style: TextStyle(fontSize: 8, color: Color(0xFF6B6B65), letterSpacing: 1))),
       ],
     );
   }
@@ -1151,7 +1196,6 @@ class ElevationPacePainter extends CustomPainter {
 
   static const elevationColor = Color(0xFF6B6B65);
   static const paceColor = Color(0xFFD4A84B);
-  static const highlightColor = Color(0xFF00FF00);
   static const frameColor = Color(0xFF4A4A44);
   static const gridColor = Color(0xFF3A3A34);
   static const tickLength = 4.0;
@@ -1171,8 +1215,8 @@ class ElevationPacePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (points.length < 2) return;
 
-    const topPadding = 8.0;
-    const bottomPadding = 16.0;
+    const topPadding = 10.0;
+    const bottomPadding = 18.0;
     final chartHeight = size.height - topPadding - bottomPadding;
     final chartWidth = size.width;
 
@@ -1203,31 +1247,23 @@ class ElevationPacePainter extends CustomPainter {
       canvas.drawLine(Offset(x, topPadding), Offset(x, size.height - bottomPadding), gridPaint);
     }
 
-    // Draw tick marks (inward) on left Y axis
+    // Draw tick marks (inward)
     final tickPaint = Paint()
       ..color = frameColor
       ..strokeWidth = 1;
 
     for (int i = 0; i <= 4; i++) {
       final y = topPadding + (chartHeight * i / 4);
-      // Left ticks (inward)
       canvas.drawLine(Offset(0, y), Offset(tickLength, y), tickPaint);
-      // Right ticks (inward)
       canvas.drawLine(Offset(chartWidth, y), Offset(chartWidth - tickLength, y), tickPaint);
-      // Top ticks (inward)
-      if (i < 4) {
-        final x = chartWidth * i / 4;
-        canvas.drawLine(Offset(x, topPadding), Offset(x, topPadding + tickLength), tickPaint);
-        // Bottom ticks (inward)
-        canvas.drawLine(Offset(x, size.height - bottomPadding), Offset(x, size.height - bottomPadding - tickLength), tickPaint);
-      }
-    }
-    // Last X tick
-    canvas.drawLine(Offset(chartWidth, topPadding), Offset(chartWidth, topPadding + tickLength), tickPaint);
-    canvas.drawLine(Offset(chartWidth, size.height - bottomPadding), Offset(chartWidth, size.height - bottomPadding - tickLength), tickPaint);
 
-    // Calculate pace and altitude data
-    final sampleRate = (points.length / 50).ceil().clamp(1, 20);
+      final x = chartWidth * i / 4;
+      canvas.drawLine(Offset(x, topPadding), Offset(x, topPadding + tickLength), tickPaint);
+      canvas.drawLine(Offset(x, size.height - bottomPadding), Offset(x, size.height - bottomPadding - tickLength), tickPaint);
+    }
+
+    // Sample points for drawing - more samples for smoother curves
+    final sampleRate = (points.length / 100).ceil().clamp(1, 50);
     final paces = <double>[];
     final altitudes = <double>[];
 
@@ -1238,25 +1274,39 @@ class ElevationPacePainter extends CustomPainter {
       if (i > 0) {
         final prevIdx = (i - sampleRate).clamp(0, points.length - 1);
         final timeDiff = points[i].timestamp.difference(points[prevIdx].timestamp).inSeconds;
-        final dist = _haversine(points[prevIdx], points[i]);
-        if (dist > 0.001) {
-          paces.add((timeDiff / dist).clamp(120, 1200));
+        final distMeters = _haversineMeters(points[prevIdx], points[i]);
+        if (distMeters > 10) {
+          final paceSecPerKm = (timeDiff / distMeters) * 1000;
+          paces.add(paceSecPerKm.clamp(120, 1200));
         }
       }
     }
 
-    final elevRange = maxElev - minElev;
-    final paceRange = maxPace - minPace;
+    final elevRange = (maxElev - minElev).clamp(1.0, double.infinity);
+    final paceRange = (maxPace - minPace).clamp(30.0, double.infinity);
+
+    // Draw highlight FIRST (behind everything)
+    if (highlightStart != null && highlightEnd != null && points.isNotEmpty) {
+      final startX = (highlightStart! / (points.length - 1)) * chartWidth;
+      final endX = (highlightEnd! / (points.length - 1)) * chartWidth;
+
+      const subtleHighlight = Color(0xFF3A4A32);
+      canvas.drawRect(
+        Rect.fromLTRB(startX, topPadding, endX, size.height - bottomPadding),
+        Paint()..color = subtleHighlight.withOpacity(0.4)..style = PaintingStyle.fill,
+      );
+    }
 
     // Draw elevation (gray shadow)
-    if (altitudes.length > 1 && elevRange >= 1) {
+    if (altitudes.length > 1) {
       final fillPath = ui.Path();
       fillPath.moveTo(0, size.height - bottomPadding);
 
       for (int i = 0; i < altitudes.length; i++) {
         final x = (i / (altitudes.length - 1)) * chartWidth;
-        final y = topPadding + chartHeight - ((altitudes[i] - minElev) / elevRange) * chartHeight * 0.9;
-        fillPath.lineTo(x, y);
+        final normalizedElev = (altitudes[i] - minElev) / elevRange;
+        final y = topPadding + chartHeight - (normalizedElev * chartHeight * 0.85);
+        fillPath.lineTo(x, y.clamp(topPadding, size.height - bottomPadding));
       }
 
       fillPath.lineTo(chartWidth, size.height - bottomPadding);
@@ -1266,77 +1316,72 @@ class ElevationPacePainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [const Color(0xFF6B6B65).withOpacity(0.3), const Color(0xFF6B6B65).withOpacity(0.05)],
+          colors: [elevationColor.withOpacity(0.25), elevationColor.withOpacity(0.05)],
         ).createShader(Rect.fromLTWH(0, topPadding, chartWidth, chartHeight)));
 
       // Elevation line
       final elevPath = ui.Path();
       for (int i = 0; i < altitudes.length; i++) {
         final x = (i / (altitudes.length - 1)) * chartWidth;
-        final y = topPadding + chartHeight - ((altitudes[i] - minElev) / elevRange) * chartHeight * 0.9;
-        if (i == 0) elevPath.moveTo(x, y);
-        else elevPath.lineTo(x, y);
+        final normalizedElev = (altitudes[i] - minElev) / elevRange;
+        final y = topPadding + chartHeight - (normalizedElev * chartHeight * 0.85);
+        if (i == 0) elevPath.moveTo(x, y.clamp(topPadding, size.height - bottomPadding));
+        else elevPath.lineTo(x, y.clamp(topPadding, size.height - bottomPadding));
       }
 
       canvas.drawPath(elevPath, Paint()
         ..color = elevationColor
-        ..strokeWidth = 1
+        ..strokeWidth = 1.5
         ..style = PaintingStyle.stroke);
     }
 
-    // Draw pace line
-    if (paces.length > 1 && paceRange > 0) {
+    // Draw pace line - leave space at top for legend (start at 20% from top)
+    if (paces.length > 1) {
       final pacePath = ui.Path();
+      final paceTopMargin = chartHeight * 0.18; // Space for legend
 
       for (int i = 0; i < paces.length; i++) {
         final x = (i / (paces.length - 1)) * chartWidth;
-        final y = topPadding + ((paces[i] - minPace) / paceRange) * chartHeight * 0.85;
-        if (i == 0) pacePath.moveTo(x, y);
-        else pacePath.lineTo(x, y);
+        // Higher pace value (slower) = lower on chart
+        final normalizedPace = (paces[i] - minPace) / paceRange;
+        final y = topPadding + paceTopMargin + (normalizedPace * chartHeight * 0.70);
+        if (i == 0) pacePath.moveTo(x, y.clamp(topPadding, size.height - bottomPadding));
+        else pacePath.lineTo(x, y.clamp(topPadding, size.height - bottomPadding));
       }
 
       canvas.drawPath(pacePath, Paint()
         ..color = paceColor
-        ..strokeWidth = 1.5
+        ..strokeWidth = 2
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round);
     }
 
-    // Draw legend inside chart (top-right)
-    final legendX = chartWidth - 70;
-    final legendY = topPadding + 8;
+    // Draw legend with background (top-right)
+    final legendX = chartWidth - 58;
+    final legendY = topPadding + 4;
 
-    // Pace legend
+    // Legend background
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(legendX - 4, legendY - 2, 60, 28),
+        const Radius.circular(4),
+      ),
+      Paint()..color = const Color(0xFF1C1C1A).withOpacity(0.85),
+    );
+
     canvas.drawLine(
-      Offset(legendX, legendY + 4),
-      Offset(legendX + 12, legendY + 4),
+      Offset(legendX, legendY + 6),
+      Offset(legendX + 12, legendY + 6),
       Paint()..color = paceColor..strokeWidth = 2,
     );
-    _drawText(canvas, 'PACE', legendX + 16, legendY, paceColor, 7);
+    _drawText(canvas, 'PACE', legendX + 16, legendY + 2, paceColor, 8);
 
-    // Elevation legend
     canvas.drawLine(
-      Offset(legendX, legendY + 14),
-      Offset(legendX + 12, legendY + 14),
+      Offset(legendX, legendY + 18),
+      Offset(legendX + 12, legendY + 18),
       Paint()..color = elevationColor..strokeWidth = 2,
     );
-    _drawText(canvas, 'ELEV', legendX + 16, legendY + 10, elevationColor, 7);
-
-    // Draw highlight for selected segment (subtle - just area fill)
-    if (highlightStart != null && highlightEnd != null && points.isNotEmpty) {
-      final startX = (highlightStart! / (points.length - 1)) * chartWidth;
-      final endX = (highlightEnd! / (points.length - 1)) * chartWidth;
-
-      // Draw subtle highlight area (same color for fill and edges)
-      const subtleHighlight = Color(0xFF4A5A3A); // Dark muted green
-      final highlightRect = Rect.fromLTRB(startX, topPadding, endX, size.height - bottomPadding);
-      canvas.drawRect(
-        highlightRect,
-        Paint()
-          ..color = subtleHighlight.withOpacity(0.3)
-          ..style = PaintingStyle.fill,
-      );
-    }
+    _drawText(canvas, 'ELEV', legendX + 16, legendY + 14, elevationColor, 8);
   }
 
   void _drawText(Canvas canvas, String text, double x, double y, Color color, double fontSize) {
@@ -1356,20 +1401,22 @@ class ElevationPacePainter extends CustomPainter {
     textPainter.paint(canvas, Offset(x, y));
   }
 
-  double _haversine(TrackPoint p1, TrackPoint p2) {
-    const r = 6371.0; // Earth radius in km
-    final dLat = _toRad(p2.latitude - p1.latitude);
-    final dLon = _toRad(p2.longitude - p1.longitude);
+  double _haversineMeters(TrackPoint p1, TrackPoint p2) {
+    const r = 6371000.0; // Earth radius in meters
+    final dLat = (p2.latitude - p1.latitude) * pi / 180;
+    final dLon = (p2.longitude - p1.longitude) * pi / 180;
+    final lat1 = p1.latitude * pi / 180;
+    final lat2 = p2.latitude * pi / 180;
     final a = sin(dLat / 2) * sin(dLat / 2) +
-        cos(_toRad(p1.latitude)) * cos(_toRad(p2.latitude)) * sin(dLon / 2) * sin(dLon / 2);
+        cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2);
     return r * 2 * atan2(sqrt(a), sqrt(1 - a));
   }
-
-  double _toRad(double deg) => deg * pi / 180;
 
   @override
   bool shouldRepaint(covariant ElevationPacePainter oldDelegate) {
     return oldDelegate.highlightStart != highlightStart ||
-           oldDelegate.highlightEnd != highlightEnd;
+           oldDelegate.highlightEnd != highlightEnd ||
+           oldDelegate.minPace != minPace ||
+           oldDelegate.maxPace != maxPace;
   }
 }
