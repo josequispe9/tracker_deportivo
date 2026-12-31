@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:tracker_deportivo/data/services/location_service.dart';
@@ -160,6 +161,7 @@ class PersonalRecord {
   final int timeSeconds;
   final String activityId;
   final DateTime achievedAt;
+  final int? previousTimeSeconds; // Previous record time (null if first record)
 
   PersonalRecord({
     required this.id,
@@ -167,6 +169,7 @@ class PersonalRecord {
     required this.timeSeconds,
     required this.activityId,
     required this.achievedAt,
+    this.previousTimeSeconds,
   });
 
   String get formattedTime {
@@ -189,7 +192,64 @@ class PersonalRecord {
     return '${distanceMeters}m';
   }
 
+  /// Returns improvement in seconds (negative = faster), null if first record
+  int? get improvementSeconds => previousTimeSeconds != null
+      ? timeSeconds - previousTimeSeconds!
+      : null;
+
+  /// Formatted improvement string like "-12s" or "+5s"
+  String? get formattedImprovement {
+    if (previousTimeSeconds == null) return null;
+    final diff = timeSeconds - previousTimeSeconds!;
+    if (diff == 0) return '=';
+    return diff < 0 ? '${diff}s' : '+${diff}s';
+  }
+
   static const distances = [100, 400, 1000, 2000, 5000, 10000, 15000, 21097, 30000, 42195];
+}
+
+class BestEffort {
+  final int distanceMeters;
+  final int timeSeconds;
+  final int startIndex;
+  final int endIndex;
+  final double avgPace; // min/km
+
+  BestEffort({
+    required this.distanceMeters,
+    required this.timeSeconds,
+    required this.startIndex,
+    required this.endIndex,
+    required this.avgPace,
+  });
+
+  String get formattedTime {
+    final hours = timeSeconds ~/ 3600;
+    final mins = (timeSeconds % 3600) ~/ 60;
+    final secs = timeSeconds % 60;
+    if (hours > 0) {
+      return '$hours:${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
+    }
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
+
+  String get formattedPace {
+    final mins = avgPace.floor();
+    final secs = ((avgPace - mins) * 60).round();
+    return '$mins:${secs.toString().padLeft(2, '0')}';
+  }
+
+  String get formattedDistance {
+    if (distanceMeters >= 1000) {
+      final km = distanceMeters / 1000;
+      if (distanceMeters == 21097) return '21.1K';
+      if (distanceMeters == 42195) return '42.2K';
+      return '${km.toStringAsFixed(km == km.roundToDouble() ? 0 : 1)}K';
+    }
+    return '${distanceMeters}m';
+  }
+
+  static const distances = [100, 200, 400, 800, 1000, 2000, 5000, 10000, 15000, 21097, 30000, 42195];
 }
 
 class DatabaseService {
@@ -205,7 +265,7 @@ class DatabaseService {
     final path = join(await getDatabasesPath(), 'tracker_deportivo.db');
     return await openDatabase(
       path,
-      version: 7,
+      version: 8,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE activities (
@@ -265,6 +325,30 @@ class DatabaseService {
             FOREIGN KEY (activity_id) REFERENCES activities (id)
           )
         ''');
+
+        await db.execute('''
+          CREATE TABLE active_session (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            activity_id TEXT NOT NULL,
+            activity_type TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            duration_seconds INTEGER NOT NULL,
+            distance_meters REAL NOT NULL,
+            is_paused INTEGER DEFAULT 0
+          )
+        ''');
+
+        await db.execute('''
+          CREATE TABLE active_session_points (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            altitude REAL,
+            speed REAL,
+            timestamp TEXT NOT NULL,
+            sequence INTEGER NOT NULL
+          )
+        ''');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -316,8 +400,116 @@ class DatabaseService {
             )
           ''');
         }
+        if (oldVersion < 8) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS active_session (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              activity_id TEXT NOT NULL,
+              activity_type TEXT NOT NULL,
+              start_time TEXT NOT NULL,
+              duration_seconds INTEGER NOT NULL,
+              distance_meters REAL NOT NULL,
+              is_paused INTEGER DEFAULT 0
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS active_session_points (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              latitude REAL NOT NULL,
+              longitude REAL NOT NULL,
+              altitude REAL,
+              speed REAL,
+              timestamp TEXT NOT NULL,
+              sequence INTEGER NOT NULL
+            )
+          ''');
+        }
       },
     );
+  }
+
+  // Active session management (for background persistence)
+  Future<void> saveActiveSession({
+    required String activityId,
+    required String activityType,
+    required DateTime startTime,
+    required int durationSeconds,
+    required double distanceMeters,
+    required bool isPaused,
+    required List<TrackPoint> trackPoints,
+  }) async {
+    final db = await database;
+
+    await db.transaction((txn) async {
+      // Clear existing session
+      await txn.delete('active_session');
+      await txn.delete('active_session_points');
+
+      // Save session info
+      await txn.insert('active_session', {
+        'id': 1,
+        'activity_id': activityId,
+        'activity_type': activityType,
+        'start_time': startTime.toIso8601String(),
+        'duration_seconds': durationSeconds,
+        'distance_meters': distanceMeters,
+        'is_paused': isPaused ? 1 : 0,
+      });
+
+      // Save track points
+      for (final point in trackPoints) {
+        await txn.insert('active_session_points', {
+          'latitude': point.latitude,
+          'longitude': point.longitude,
+          'altitude': point.altitude,
+          'speed': point.speed,
+          'timestamp': point.timestamp.toIso8601String(),
+          'sequence': point.sequence,
+        });
+      }
+    });
+  }
+
+  Future<Map<String, dynamic>?> getActiveSession() async {
+    final db = await database;
+
+    final sessions = await db.query('active_session');
+    if (sessions.isEmpty) return null;
+
+    final session = sessions.first;
+    final points = await db.query('active_session_points', orderBy: 'sequence');
+
+    final trackPoints = points.map((p) => TrackPoint(
+      id: '${p['timestamp']}_${p['sequence']}',
+      latitude: p['latitude'] as double,
+      longitude: p['longitude'] as double,
+      altitude: p['altitude'] as double?,
+      speed: p['speed'] as double?,
+      timestamp: DateTime.parse(p['timestamp'] as String),
+      sequence: p['sequence'] as int,
+    )).toList();
+
+    return {
+      'activityId': session['activity_id'],
+      'activityType': session['activity_type'],
+      'startTime': DateTime.parse(session['start_time'] as String),
+      'durationSeconds': session['duration_seconds'],
+      'distanceMeters': session['distance_meters'],
+      'isPaused': session['is_paused'] == 1,
+      'trackPoints': trackPoints,
+    };
+  }
+
+  Future<void> clearActiveSession() async {
+    final db = await database;
+    await db.delete('active_session');
+    await db.delete('active_session_points');
+  }
+
+  Future<bool> hasActiveSession() async {
+    final db = await database;
+    final count = await db.query('active_session');
+    return count.isNotEmpty;
   }
 
   Future<void> updatePerceivedEffort(String activityId, int effort) async {
@@ -387,6 +579,44 @@ class DatabaseService {
     return maps.map((map) => ActivityRecord.fromMap(map)).toList();
   }
 
+  Future<List<ActivityRecord>> getActivitiesPaginated({int limit = 20, int offset = 0}) async {
+    final db = await database;
+    final maps = await db.query(
+      'activities',
+      orderBy: 'start_time DESC',
+      limit: limit,
+      offset: offset,
+    );
+    return maps.map((map) => ActivityRecord.fromMap(map)).toList();
+  }
+
+  Future<int> getActivitiesCount() async {
+    final db = await database;
+    final result = await db.rawQuery('SELECT COUNT(*) as count FROM activities');
+    return Sqflite.firstIntValue(result) ?? 0;
+  }
+
+  Future<List<TrackPoint>> getTrackPointsSimplified(String activityId, {int maxPoints = 50}) async {
+    final allPoints = await getTrackPoints(activityId);
+
+    if (allPoints.length <= maxPoints) {
+      return allPoints;
+    }
+
+    final step = allPoints.length / maxPoints;
+    final simplified = <TrackPoint>[];
+
+    for (var i = 0.0; i < allPoints.length; i += step) {
+      simplified.add(allPoints[i.floor()]);
+    }
+
+    if (simplified.last != allPoints.last) {
+      simplified.add(allPoints.last);
+    }
+
+    return simplified;
+  }
+
   Future<List<TrackPoint>> getTrackPoints(String activityId) async {
     final db = await database;
     final maps = await db.query(
@@ -430,6 +660,94 @@ class DatabaseService {
     await db.delete('activities', where: 'id = ?', whereArgs: [id]);
   }
 
+  Future<void> insertActivityFromCloud({
+    required String id,
+    required String type,
+    String? title,
+    String? description,
+    required DateTime startTime,
+    required DateTime endTime,
+    required int durationSeconds,
+    required double distanceMeters,
+    double? avgSpeed,
+    double? maxAltitude,
+    double? minAltitude,
+    int? avgCadence,
+    int? perceivedEffort,
+    bool includeInStats = true,
+    bool isFavorite = false,
+  }) async {
+    final db = await database;
+    await db.insert('activities', {
+      'id': id,
+      'type': type,
+      'title': title,
+      'description': description,
+      'start_time': startTime.toIso8601String(),
+      'end_time': endTime.toIso8601String(),
+      'duration_seconds': durationSeconds,
+      'distance_meters': distanceMeters,
+      'avg_speed': avgSpeed,
+      'max_altitude': maxAltitude,
+      'min_altitude': minAltitude,
+      'points_count': 0,
+      'avg_cadence': avgCadence,
+      'perceived_effort': perceivedEffort,
+      'include_in_stats': includeInStats ? 1 : 0,
+      'is_favorite': isFavorite ? 1 : 0,
+    });
+  }
+
+  Future<void> insertTrackPointFromCloud({
+    required String id,
+    required String activityId,
+    required double latitude,
+    required double longitude,
+    double? altitude,
+    double? speed,
+    required DateTime timestamp,
+    required int sequence,
+  }) async {
+    final db = await database;
+    await db.insert('track_points', {
+      'id': id,
+      'activity_id': activityId,
+      'latitude': latitude,
+      'longitude': longitude,
+      'altitude': altitude,
+      'speed': speed,
+      'timestamp': timestamp.toIso8601String(),
+      'sequence': sequence,
+    });
+  }
+
+  Future<void> insertSplitFromCloud({
+    required String activityId,
+    required int kmNumber,
+    required int timeSeconds,
+  }) async {
+    final db = await database;
+    await db.insert('splits', {
+      'activity_id': activityId,
+      'km_number': kmNumber,
+      'time_seconds': timeSeconds,
+    });
+  }
+
+  Future<void> updateActivityPointsCount(String activityId) async {
+    final db = await database;
+    final count = Sqflite.firstIntValue(await db.rawQuery(
+      'SELECT COUNT(*) FROM track_points WHERE activity_id = ?',
+      [activityId],
+    )) ?? 0;
+    await db.update(
+      'activities',
+      {'points_count': count},
+      where: 'id = ?',
+      whereArgs: [activityId],
+    );
+  }
+
   Future<Map<int, List<PersonalRecord>>> getPersonalRecords() async {
     final db = await database;
     final result = <int, List<PersonalRecord>>{};
@@ -460,13 +778,59 @@ class DatabaseService {
       where: 'activity_id = ?',
       whereArgs: [activityId],
     );
-    return maps.map((map) => PersonalRecord(
-      id: map['id'] as int,
-      distanceMeters: map['distance_meters'] as int,
-      timeSeconds: map['time_seconds'] as int,
-      activityId: map['activity_id'] as String,
-      achievedAt: DateTime.parse(map['achieved_at'] as String),
-    )).toList();
+
+    final records = <PersonalRecord>[];
+
+    for (final map in maps) {
+      final distanceMeters = map['distance_meters'] as int;
+
+      // Find the previous (2nd best) record for this distance
+      final previousRecords = await db.query(
+        'personal_records',
+        where: 'distance_meters = ? AND id != ?',
+        whereArgs: [distanceMeters, map['id']],
+        orderBy: 'time_seconds ASC',
+        limit: 1,
+      );
+
+      final previousTime = previousRecords.isNotEmpty
+          ? previousRecords.first['time_seconds'] as int
+          : null;
+
+      records.add(PersonalRecord(
+        id: map['id'] as int,
+        distanceMeters: distanceMeters,
+        timeSeconds: map['time_seconds'] as int,
+        activityId: map['activity_id'] as String,
+        achievedAt: DateTime.parse(map['achieved_at'] as String),
+        previousTimeSeconds: previousTime,
+      ));
+    }
+
+    return records;
+  }
+
+  Future<int> recalculateAllRecords() async {
+    final db = await database;
+
+    // Clear existing records
+    await db.delete('personal_records');
+
+    // Get all activities with enough distance for records
+    final activities = await getActivities();
+    int totalNewRecords = 0;
+
+    for (final activity in activities) {
+      if (activity.distanceMeters < 1000) continue;
+
+      final points = await getTrackPoints(activity.id);
+      if (points.length < 2) continue;
+
+      final newRecords = await checkAndSaveRecords(activity.id, points, activity.startTime);
+      totalNewRecords += newRecords.length;
+    }
+
+    return totalNewRecords;
   }
 
   Future<List<int>> checkAndSaveRecords(String activityId, List<TrackPoint> points, DateTime activityDate) async {
@@ -546,49 +910,68 @@ class DatabaseService {
     return bestTime;
   }
 
-  double _haversine(TrackPoint p1, TrackPoint p2) {
-    const r = 6371000.0; // Earth radius in meters
-    final dLat = _toRad(p2.latitude - p1.latitude);
-    final dLon = _toRad(p2.longitude - p1.longitude);
-    final a = _sin(dLat / 2) * _sin(dLat / 2) +
-        _cos(_toRad(p1.latitude)) * _cos(_toRad(p2.latitude)) * _sin(dLon / 2) * _sin(dLon / 2);
-    return r * 2 * _atan2(_sqrt(a), _sqrt(1 - a));
+  List<BestEffort> calculateBestEfforts(List<TrackPoint> points) {
+    if (points.length < 2) return [];
+
+    final efforts = <BestEffort>[];
+
+    // Calculate total distance first
+    double totalDistance = 0;
+    for (int i = 1; i < points.length; i++) {
+      totalDistance += _haversine(points[i - 1], points[i]);
+    }
+
+    for (final targetDistance in BestEffort.distances) {
+      // Skip distances longer than the activity (with 5% margin for GPS errors)
+      if (targetDistance > totalDistance * 1.05) continue;
+
+      int? bestTime;
+      int bestStart = 0;
+      int bestEnd = 0;
+
+      for (int start = 0; start < points.length - 1; start++) {
+        double distance = 0;
+
+        for (int end = start + 1; end < points.length; end++) {
+          distance += _haversine(points[end - 1], points[end]);
+
+          if (distance >= targetDistance) {
+            final time = points[end].timestamp.difference(points[start].timestamp).inSeconds;
+            if (bestTime == null || time < bestTime) {
+              bestTime = time;
+              bestStart = start;
+              bestEnd = end;
+            }
+            break;
+          }
+        }
+      }
+
+      if (bestTime != null && bestTime > 0) {
+        final avgPace = (bestTime / 60) / (targetDistance / 1000); // min/km
+        efforts.add(BestEffort(
+          distanceMeters: targetDistance,
+          timeSeconds: bestTime,
+          startIndex: bestStart,
+          endIndex: bestEnd,
+          avgPace: avgPace,
+        ));
+      }
+    }
+
+    return efforts;
   }
 
-  double _toRad(double deg) => deg * 3.141592653589793 / 180;
-  double _sin(double x) => _taylor(x, true);
-  double _cos(double x) => _taylor(x, false);
-  double _sqrt(double x) {
-    if (x <= 0) return 0;
-    double guess = x / 2;
-    for (int i = 0; i < 10; i++) {
-      guess = (guess + x / guess) / 2;
-    }
-    return guess;
-  }
-  double _atan2(double y, double x) {
-    if (x > 0) return _atan(y / x);
-    if (x < 0 && y >= 0) return _atan(y / x) + 3.141592653589793;
-    if (x < 0 && y < 0) return _atan(y / x) - 3.141592653589793;
-    if (x == 0 && y > 0) return 3.141592653589793 / 2;
-    if (x == 0 && y < 0) return -3.141592653589793 / 2;
-    return 0;
-  }
-  double _atan(double x) {
-    double result = 0, term = x;
-    for (int n = 0; n < 20; n++) {
-      result += (n % 2 == 0 ? 1 : -1) * term / (2 * n + 1);
-      term *= x * x;
-    }
-    return result;
-  }
-  double _taylor(double x, bool isSin) {
-    x = x % (2 * 3.141592653589793);
-    double result = isSin ? x : 1, term = isSin ? x : 1;
-    for (int n = 1; n < 15; n++) {
-      term *= -x * x / ((2 * n + (isSin ? 0 : -1)) * (2 * n + (isSin ? 1 : 0)));
-      result += term;
-    }
-    return result;
+  double _haversine(TrackPoint p1, TrackPoint p2) {
+    const r = 6371000.0; // Earth radius in meters
+    final dLat = (p2.latitude - p1.latitude) * pi / 180;
+    final dLon = (p2.longitude - p1.longitude) * pi / 180;
+    final lat1 = p1.latitude * pi / 180;
+    final lat2 = p2.latitude * pi / 180;
+
+    final a = sin(dLat / 2) * sin(dLat / 2) +
+              cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2);
+    final c = 2 * atan2(sqrt(a), sqrt(1 - a));
+    return r * c;
   }
 }

@@ -19,6 +19,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   double _runningThisWeek = 0;
   double _hikingThisWeek = 0;
   bool _useFakeData = false;
+  int? _selectedWeekIndex;
 
   @override
   void initState() {
@@ -177,6 +178,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildCombinedChart() {
     const double chartMax = 70.0; // Fixed Y axis 0-70 km
+    const double leftPadding = 32.0; // Space for Y axis labels
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -204,44 +206,122 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 children: [
                   Container(width: 8, height: 3, decoration: BoxDecoration(color: const Color(0xFFD4A84B), borderRadius: BorderRadius.circular(2))),
                   const SizedBox(width: 4),
-                  Text('${_runningThisWeek.toStringAsFixed(1)}', style: const TextStyle(fontSize: 10, color: Color(0xFFD4A84B), fontFamily: 'monospace')),
+                  const Text('RUN', style: TextStyle(fontSize: 9, color: Color(0xFFD4A84B), fontFamily: 'monospace')),
                   const SizedBox(width: 10),
                   Container(width: 8, height: 3, decoration: BoxDecoration(color: const Color(0xFF8B9A6B), borderRadius: BorderRadius.circular(2))),
                   const SizedBox(width: 4),
-                  Text('${_hikingThisWeek.toStringAsFixed(1)}', style: const TextStyle(fontSize: 10, color: Color(0xFF8B9A6B), fontFamily: 'monospace')),
+                  const Text('HIKE', style: TextStyle(fontSize: 9, color: Color(0xFF8B9A6B), fontFamily: 'monospace')),
                 ],
               ),
             ],
           ),
+          // Show selected week info
+          if (_selectedWeekIndex != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1C1C1A),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFF3D3D36)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    _getWeekLabel(_runningData[_selectedWeekIndex!].weekStart),
+                    style: const TextStyle(fontSize: 11, color: Color(0xFF6B6B65), fontFamily: 'monospace'),
+                  ),
+                  const SizedBox(width: 16),
+                  Container(width: 6, height: 6, decoration: const BoxDecoration(color: Color(0xFFD4A84B), shape: BoxShape.circle)),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${_runningData[_selectedWeekIndex!].totalKm.toStringAsFixed(1)} km',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFFD4A84B), fontWeight: FontWeight.bold, fontFamily: 'monospace'),
+                  ),
+                  const SizedBox(width: 16),
+                  Container(width: 6, height: 6, decoration: const BoxDecoration(color: Color(0xFF8B9A6B), shape: BoxShape.circle)),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${_hikingData[_selectedWeekIndex!].totalKm.toStringAsFixed(1)} km',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF8B9A6B), fontWeight: FontWeight.bold, fontFamily: 'monospace'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           SizedBox(
             height: 200,
-            child: CustomPaint(
-              size: const Size(double.infinity, 200),
-              painter: _DualLineChartPainter(
-                runningData: _runningData,
-                hikingData: _hikingData,
-                maxValue: chartMax,
-              ),
+            child: Row(
+              children: [
+                // Y axis labels
+                SizedBox(
+                  width: leftPadding,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Text('70', style: TextStyle(fontSize: 9, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+                      const Text('50', style: TextStyle(fontSize: 9, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+                      const Text('30', style: TextStyle(fontSize: 9, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+                      const Text('10', style: TextStyle(fontSize: 9, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+                      const Text('0', style: TextStyle(fontSize: 9, color: Color(0xFF6B6B65), fontFamily: 'monospace')),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                // Chart area
+                Expanded(
+                  child: GestureDetector(
+                    onTapDown: (details) {
+                      if (_runningData.isEmpty) return;
+                      final chartWidth = context.size!.width - leftPadding - 24 - 16; // Subtract padding
+                      final tapX = details.localPosition.dx;
+                      final stepX = chartWidth / (_runningData.length - 1).clamp(1, _runningData.length);
+                      final index = (tapX / stepX).round().clamp(0, _runningData.length - 1);
+                      setState(() => _selectedWeekIndex = index);
+                    },
+                    child: CustomPaint(
+                      size: const Size(double.infinity, 200),
+                      painter: _DualLineChartPainter(
+                        runningData: _runningData,
+                        hikingData: _hikingData,
+                        maxValue: chartMax,
+                        selectedIndex: _selectedWeekIndex,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: _runningData.map((week) {
-              final isCurrentWeek = week == _runningData.last;
-              return Expanded(
-                child: Text(
-                  _getWeekLabel(week.weekStart),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 8,
-                    color: isCurrentWeek ? Colors.white70 : const Color(0xFF6B6B65),
-                    fontFamily: 'monospace',
+          Padding(
+            padding: const EdgeInsets.only(left: leftPadding + 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: _runningData.asMap().entries.map((entry) {
+                final index = entry.key;
+                final week = entry.value;
+                final isSelected = _selectedWeekIndex == index;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _selectedWeekIndex = _selectedWeekIndex == index ? null : index),
+                    child: Text(
+                      _getWeekLabel(week.weekStart),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 8,
+                        color: isSelected ? const Color(0xFFD4A84B) : const Color(0xFF6B6B65),
+                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
                   ),
-                ),
-              );
-            }).toList(),
+                );
+              }).toList(),
+            ),
           ),
         ],
       ),
@@ -278,11 +358,17 @@ class _DualLineChartPainter extends CustomPainter {
   final List<WeekData> runningData;
   final List<WeekData> hikingData;
   final double maxValue;
+  final int? selectedIndex;
 
   static const runningColor = Color(0xFFD4A84B);
   static const hikingColor = Color(0xFF8B9A6B);
 
-  _DualLineChartPainter({required this.runningData, required this.hikingData, required this.maxValue});
+  _DualLineChartPainter({
+    required this.runningData,
+    required this.hikingData,
+    required this.maxValue,
+    this.selectedIndex,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -293,13 +379,35 @@ class _DualLineChartPainter extends CustomPainter {
     final dataLength = runningData.length;
     final stepX = chartWidth / (dataLength - 1).clamp(1, dataLength);
 
+    // Draw horizontal grid lines
+    final gridPaint = Paint()
+      ..color = const Color(0xFF3D3D36)
+      ..strokeWidth = 0.5;
+
+    for (int i = 0; i <= 4; i++) {
+      final y = chartHeight * i / 4;
+      canvas.drawLine(Offset(0, y), Offset(chartWidth, y), gridPaint);
+    }
+
+    // Draw vertical line for selected week
+    if (selectedIndex != null && selectedIndex! < dataLength) {
+      final x = dataLength == 1 ? chartWidth / 2 : selectedIndex! * stepX;
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, chartHeight),
+        Paint()
+          ..color = const Color(0xFF6B6B65)
+          ..strokeWidth = 1,
+      );
+    }
+
     // Draw hiking first (behind)
-    _drawLine(canvas, hikingData, chartHeight, chartWidth, stepX, hikingColor);
+    _drawLine(canvas, hikingData, chartHeight, chartWidth, stepX, hikingColor, false);
     // Draw running on top
-    _drawLine(canvas, runningData, chartHeight, chartWidth, stepX, runningColor);
+    _drawLine(canvas, runningData, chartHeight, chartWidth, stepX, runningColor, true);
   }
 
-  void _drawLine(Canvas canvas, List<WeekData> data, double chartHeight, double chartWidth, double stepX, Color color) {
+  void _drawLine(Canvas canvas, List<WeekData> data, double chartHeight, double chartWidth, double stepX, Color color, bool isRunning) {
     if (data.isEmpty) return;
 
     final points = <Offset>[];
@@ -342,21 +450,29 @@ class _DualLineChartPainter extends CustomPainter {
 
     // Draw points
     for (int i = 0; i < points.length; i++) {
-      final isLast = i == points.length - 1;
+      final isSelected = selectedIndex == i;
       final point = points[i];
       final value = data[i].totalKm;
 
-      if (value > 0) {
-        final pointPaint = Paint()
-          ..color = color
-          ..style = PaintingStyle.fill;
-        canvas.drawCircle(point, isLast ? 5 : 3, pointPaint);
+      if (value > 0 || isSelected) {
+        // Draw white border for selected point
+        if (isSelected) {
+          canvas.drawCircle(point, 8, Paint()..color = const Color(0xFF1C1C1A));
+          canvas.drawCircle(point, 7, Paint()..color = color);
+          canvas.drawCircle(point, 4, Paint()..color = const Color(0xFF1C1C1A));
+        } else {
+          canvas.drawCircle(point, 3, Paint()..color = color);
+        }
       }
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _DualLineChartPainter oldDelegate) {
+    return oldDelegate.selectedIndex != selectedIndex ||
+           oldDelegate.runningData != runningData ||
+           oldDelegate.hikingData != hikingData;
+  }
 }
 
 class _ActivityTypeCard extends StatelessWidget {

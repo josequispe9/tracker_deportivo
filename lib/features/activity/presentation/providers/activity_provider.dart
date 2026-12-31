@@ -186,8 +186,172 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
   Duration _pausedDuration = Duration.zero;
   DateTime? _pauseStartTime;
   DateTime? _autoPauseStartTime;
+  String? _currentActivityId;
 
   ActivityNotifier(this._locationService, this._databaseService, this._cadenceService) : super(ActivityState());
+
+  String? get currentActivityId => _currentActivityId;
+  DateTime? get startTime => _startTime;
+  bool get isPaused => state.status == ActivityStatus.paused;
+
+  Future<void> saveSessionState() async {
+    if (state.status != ActivityStatus.recording && state.status != ActivityStatus.paused) return;
+    if (_startTime == null || _currentActivityId == null) return;
+
+    await _databaseService.saveActiveSession(
+      activityId: _currentActivityId!,
+      activityType: state.activityType,
+      startTime: _startTime!,
+      durationSeconds: state.duration.inSeconds,
+      distanceMeters: state.distanceMeters,
+      isPaused: state.status == ActivityStatus.paused,
+      trackPoints: state.trackPoints,
+    );
+  }
+
+  Future<bool> restoreSession() async {
+    final session = await _databaseService.getActiveSession();
+    if (session == null) return false;
+
+    _currentActivityId = session['activityId'];
+    _startTime = session['startTime'];
+    final trackPoints = session['trackPoints'] as List<TrackPoint>;
+    final durationSeconds = session['durationSeconds'] as int;
+    final distanceMeters = session['distanceMeters'] as double;
+    final isPaused = session['isPaused'] as bool;
+
+    state = state.copyWith(
+      status: isPaused ? ActivityStatus.paused : ActivityStatus.recording,
+      activityType: session['activityType'],
+      trackPoints: trackPoints,
+      duration: Duration(seconds: durationSeconds),
+      distanceMeters: distanceMeters,
+    );
+
+    if (!isPaused) {
+      // Restart tracking
+      await _locationService.startTracking(activityType: state.activityType);
+      _cadenceService.startTracking();
+      _startDurationTimer();
+      _setupTrackSubscription();
+    }
+
+    return true;
+  }
+
+  void _setupTrackSubscription() {
+    _trackSubscription?.cancel();
+    _cadenceSubscription?.cancel();
+
+    _cadenceSubscription = _cadenceService.cadenceStream.listen((cadence) {
+      if (cadence > 0) {
+        final newReadings = [...state.cadenceReadings, cadence];
+        state = state.copyWith(cadence: cadence, cadenceReadings: newReadings);
+      }
+    });
+
+    _trackSubscription = _locationService.positionStream.listen(
+      (point) => _handleNewPoint(point),
+      onError: (error) => state = state.copyWith(errorMessage: error.toString()),
+    );
+  }
+
+  void _startDurationTimer() {
+    _durationTimer?.cancel();
+    _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_startTime != null && state.status == ActivityStatus.recording && !state.isAutoPaused) {
+        final totalElapsed = DateTime.now().difference(_startTime!);
+        final effectiveDuration = totalElapsed - _pausedDuration;
+        state = state.copyWith(duration: effectiveDuration);
+      }
+    });
+  }
+
+  void _handleNewPoint(TrackPoint point) {
+    final newPoints = [...state.trackPoints, point];
+    final newDistance = _calculateTotalDistance(newPoints);
+
+    // Check for new km split
+    final previousKm = (state.distanceMeters / 1000).floor();
+    final currentKm = (newDistance / 1000).floor();
+
+    List<Split> newSplits = [...state.splits];
+    double newLastSplitDistance = state.lastSplitDistance;
+
+    // Handle all km splits, including any that may have been skipped
+    if (currentKm > previousKm && currentKm > 0) {
+      final splitTime = state.duration;
+      final previousSplitTime = newSplits.isNotEmpty
+          ? newSplits.map((s) => s.time).reduce((a, b) => a + b)
+          : Duration.zero;
+      final totalTimeForNewKms = splitTime - previousSplitTime;
+      final kmsToAdd = currentKm - previousKm;
+
+      // Distribute time evenly across any skipped kms
+      final timePerKm = totalTimeForNewKms ~/ kmsToAdd;
+
+      for (int km = previousKm + 1; km <= currentKm; km++) {
+        final isLastKm = km == currentKm;
+        final kmTime = isLastKm
+            ? totalTimeForNewKms - Duration(seconds: timePerKm.inSeconds * (kmsToAdd - 1))
+            : timePerKm;
+
+        newSplits.add(Split(
+          kmNumber: km,
+          time: kmTime,
+        ));
+      }
+      newLastSplitDistance = currentKm * 1000.0;
+    }
+
+    // Auto-pause logic
+    bool newAutoPaused = state.isAutoPaused;
+    if (state.autoPauseEnabled && point.speed != null) {
+      if (!state.isAutoPaused && point.speed! < 0.5) {
+        newAutoPaused = true;
+        _autoPauseStartTime ??= DateTime.now();
+      } else if (state.isAutoPaused && point.speed! > 1.0) {
+        newAutoPaused = false;
+        if (_autoPauseStartTime != null) {
+          _pausedDuration += DateTime.now().difference(_autoPauseStartTime!);
+          _autoPauseStartTime = null;
+        }
+      }
+    }
+
+    // Smooth speed calculation
+    final newRecentSpeeds = [...state.recentSpeeds];
+    final maxSpeed = state.activityType == 'running' ? 7.0
+                   : state.activityType == 'hiking' ? 3.0
+                   : 5.0;
+
+    final speed = point.speed;
+    final accuracy = point.accuracy ?? 50.0;
+
+    if (speed != null && speed > 0.3 && speed < maxSpeed && accuracy < 25) {
+      newRecentSpeeds.add(speed);
+      if (newRecentSpeeds.length > 15) {
+        newRecentSpeeds.removeAt(0);
+      }
+    }
+
+    final smoothed = newRecentSpeeds.isNotEmpty
+        ? newRecentSpeeds.reduce((a, b) => a + b) / newRecentSpeeds.length
+        : state.smoothedSpeed;
+
+    state = state.copyWith(
+      trackPoints: newPoints,
+      distanceMeters: newDistance,
+      currentSpeed: point.speed,
+      smoothedSpeed: smoothed,
+      currentAltitude: point.altitude,
+      accuracy: point.accuracy,
+      splits: newSplits,
+      lastSplitDistance: newLastSplitDistance,
+      isAutoPaused: newAutoPaused,
+      recentSpeeds: newRecentSpeeds,
+    );
+  }
 
   void toggleAutoPause() {
     state = state.copyWith(autoPauseEnabled: !state.autoPauseEnabled);
@@ -195,6 +359,13 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
 
   Future<void> startActivity(String type) async {
     try {
+      // Clear any previous session
+      await _databaseService.clearActiveSession();
+
+      _currentActivityId = const Uuid().v4();
+      _startTime = DateTime.now();
+      _pausedDuration = Duration.zero;
+
       state = state.copyWith(
         status: ActivityStatus.recording,
         activityType: type,
@@ -208,8 +379,6 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
 
       await _locationService.startTracking(activityType: type);
       _cadenceService.startTracking();
-      _startTime = DateTime.now();
-      _pausedDuration = Duration.zero;
 
       // Escuchar cadencia
       _cadenceSubscription = _cadenceService.cadenceStream.listen((cadence) {
@@ -220,91 +389,8 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
       });
 
       _trackSubscription = _locationService.positionStream.listen(
-        (point) {
-          final newPoints = [...state.trackPoints, point];
-          final newDistance = _calculateTotalDistance(newPoints);
-
-          // Check for new km split
-          final previousKm = (state.distanceMeters / 1000).floor();
-          final currentKm = (newDistance / 1000).floor();
-
-          List<Split> newSplits = [...state.splits];
-          double newLastSplitDistance = state.lastSplitDistance;
-
-          if (currentKm > previousKm && currentKm > 0) {
-            // New km completed!
-            final splitTime = state.duration;
-            final previousSplitTime = newSplits.isNotEmpty
-                ? newSplits.map((s) => s.time).reduce((a, b) => a + b)
-                : Duration.zero;
-            final thisKmTime = splitTime - previousSplitTime;
-
-            newSplits.add(Split(
-              kmNumber: currentKm,
-              time: thisKmTime,
-            ));
-            newLastSplitDistance = currentKm * 1000.0;
-          }
-
-          // Auto-pause logic
-          bool newAutoPaused = state.isAutoPaused;
-          if (state.autoPauseEnabled && point.speed != null) {
-            if (!state.isAutoPaused && point.speed! < 0.5) {
-              // Speed below 1.8 km/h - auto pause
-              newAutoPaused = true;
-              _autoPauseStartTime ??= DateTime.now();
-            } else if (state.isAutoPaused && point.speed! > 1.0) {
-              // Speed above 3.6 km/h - resume
-              newAutoPaused = false;
-              if (_autoPauseStartTime != null) {
-                _pausedDuration += DateTime.now().difference(_autoPauseStartTime!);
-                _autoPauseStartTime = null;
-              }
-            }
-          }
-
-          // Calcular velocidad suavizada con filtrado y ponderación por precisión
-          final newRecentSpeeds = [...state.recentSpeeds];
-
-          // Límites de velocidad por actividad (m/s)
-          final maxSpeed = state.activityType == 'running' ? 7.0  // 25 km/h
-                         : state.activityType == 'hiking' ? 3.0   // 11 km/h
-                         : 5.0; // default
-
-          // Solo aceptar lecturas válidas:
-          // - Velocidad > 0 y < máximo plausible
-          // - Precisión GPS < 20 metros (buena señal)
-          final speed = point.speed;
-          final accuracy = point.accuracy ?? 50.0;
-
-          if (speed != null && speed > 0.3 && speed < maxSpeed && accuracy < 25) {
-            newRecentSpeeds.add(speed);
-            if (newRecentSpeeds.length > 15) {
-              newRecentSpeeds.removeAt(0);
-            }
-          }
-
-          // Promedio móvil, mantener último valor si no hay datos válidos
-          final smoothed = newRecentSpeeds.isNotEmpty
-              ? newRecentSpeeds.reduce((a, b) => a + b) / newRecentSpeeds.length
-              : state.smoothedSpeed;
-
-          state = state.copyWith(
-            trackPoints: newPoints,
-            distanceMeters: newDistance,
-            currentSpeed: point.speed,
-            smoothedSpeed: smoothed,
-            currentAltitude: point.altitude,
-            accuracy: point.accuracy,
-            splits: newSplits,
-            lastSplitDistance: newLastSplitDistance,
-            isAutoPaused: newAutoPaused,
-            recentSpeeds: newRecentSpeeds,
-          );
-        },
-        onError: (error) {
-          state = state.copyWith(errorMessage: error.toString());
-        },
+        _handleNewPoint,
+        onError: (error) => state = state.copyWith(errorMessage: error.toString()),
       );
 
       _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -445,6 +531,10 @@ class ActivityNotifier extends StateNotifier<ActivityState> {
       // Check for personal records
       await _databaseService.checkAndSaveRecords(activity.id, state.trackPoints, activity.startTime);
 
+      // Clear active session since activity is saved
+      await _databaseService.clearActiveSession();
+      _currentActivityId = null;
+
       return true;
     } catch (e) {
       state = state.copyWith(errorMessage: 'Error guardando: $e');
@@ -503,3 +593,6 @@ final activityProvider = StateNotifierProvider<ActivityNotifier, ActivityState>(
   final cadenceService = ref.watch(cadenceServiceProvider);
   return ActivityNotifier(locationService, databaseService, cadenceService);
 });
+
+// Provider to trigger history refresh - increment to refresh
+final historyRefreshProvider = StateProvider<int>((ref) => 0);

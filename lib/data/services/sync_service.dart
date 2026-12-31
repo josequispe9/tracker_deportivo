@@ -149,6 +149,118 @@ class SyncService {
     await _supabase.from('splits').insert(splitsData);
   }
 
+  Future<DownloadResult> downloadActivities({int? limit}) async {
+    int downloaded = 0;
+    int skipped = 0;
+    final errors = <String>[];
+
+    try {
+      // Get all local activity IDs
+      final localActivities = await _database.getActivities();
+      final localIds = localActivities.map((a) => a.id).toSet();
+
+      // Get cloud activities (with optional limit)
+      var query = _supabase
+          .from('activities')
+          .select('*')
+          .order('start_time', ascending: false);
+
+      if (limit != null) {
+        query = query.limit(limit);
+      }
+
+      final cloudActivities = await query;
+
+      for (final cloudActivity in cloudActivities) {
+        final activityId = cloudActivity['id'] as String;
+
+        if (localIds.contains(activityId)) {
+          skipped++;
+          continue;
+        }
+
+        try {
+          // Download track points
+          final trackPoints = await _supabase
+              .from('track_points')
+              .select('*')
+              .eq('activity_id', activityId)
+              .order('sequence');
+
+          // Download splits
+          final splits = await _supabase
+              .from('splits')
+              .select('*')
+              .eq('activity_id', activityId)
+              .order('km_number');
+
+          // Insert activity locally
+          await _database.insertActivityFromCloud(
+            id: activityId,
+            type: cloudActivity['type'] ?? 'running',
+            title: cloudActivity['title'],
+            description: cloudActivity['description'],
+            startTime: DateTime.parse(cloudActivity['start_time']),
+            endTime: DateTime.parse(cloudActivity['end_time']),
+            durationSeconds: cloudActivity['duration_seconds'] ?? 0,
+            distanceMeters: (cloudActivity['distance_meters'] ?? 0).toDouble(),
+            avgSpeed: cloudActivity['avg_speed_mps']?.toDouble(),
+            maxAltitude: cloudActivity['max_altitude']?.toDouble(),
+            minAltitude: cloudActivity['min_altitude']?.toDouble(),
+            avgCadence: cloudActivity['avg_cadence'],
+            perceivedEffort: cloudActivity['perceived_effort'],
+            includeInStats: cloudActivity['include_in_stats'] ?? true,
+            isFavorite: cloudActivity['is_favorite'] ?? false,
+          );
+
+          // Insert track points locally
+          for (final point in trackPoints) {
+            await _database.insertTrackPointFromCloud(
+              id: point['id'],
+              activityId: activityId,
+              latitude: point['latitude'].toDouble(),
+              longitude: point['longitude'].toDouble(),
+              altitude: point['altitude']?.toDouble(),
+              speed: point['speed']?.toDouble(),
+              timestamp: DateTime.parse(point['timestamp']),
+              sequence: point['sequence'] ?? 0,
+            );
+          }
+
+          // Insert splits locally
+          for (final split in splits) {
+            await _database.insertSplitFromCloud(
+              activityId: activityId,
+              kmNumber: split['km_number'],
+              timeSeconds: split['time_seconds'],
+            );
+          }
+
+          // Update points count
+          await _database.updateActivityPointsCount(activityId);
+
+          downloaded++;
+        } catch (e) {
+          errors.add('Error descargando ${cloudActivity['title']}: $e');
+        }
+      }
+
+      return DownloadResult(
+        success: true,
+        downloaded: downloaded,
+        skipped: skipped,
+        errors: errors,
+      );
+    } catch (e) {
+      return DownloadResult(
+        success: false,
+        downloaded: 0,
+        skipped: 0,
+        errors: ['Error de conexión: $e'],
+      );
+    }
+  }
+
   Future<bool> deleteActivity(String activityId) async {
     try {
       // Delete splits first (foreign key)
@@ -164,6 +276,26 @@ class SyncService {
     } catch (e) {
       return false;
     }
+  }
+}
+
+class DownloadResult {
+  final bool success;
+  final int downloaded;
+  final int skipped;
+  final List<String> errors;
+
+  DownloadResult({
+    required this.success,
+    required this.downloaded,
+    required this.skipped,
+    required this.errors,
+  });
+
+  String get message {
+    if (!success) return 'Error de descarga';
+    if (downloaded == 0) return 'No hay actividades nuevas';
+    return '$downloaded actividades descargadas';
   }
 }
 

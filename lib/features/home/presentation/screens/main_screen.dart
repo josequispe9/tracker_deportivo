@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tracker_deportivo/features/home/presentation/screens/home_screen.dart';
 import 'package:tracker_deportivo/features/history/presentation/screens/history_screen.dart';
 import 'package:tracker_deportivo/features/stats/presentation/screens/stats_screen.dart';
+import 'package:tracker_deportivo/features/activity/presentation/providers/activity_provider.dart';
+import 'package:tracker_deportivo/features/activity/presentation/screens/recording_screen.dart';
 
 class MainScreen extends ConsumerStatefulWidget {
   const MainScreen({super.key});
@@ -13,12 +15,40 @@ class MainScreen extends ConsumerStatefulWidget {
 
 class _MainScreenState extends ConsumerState<MainScreen> {
   int _currentIndex = 0;
+  bool _checkedActiveSession = false;
 
   final _screens = const [
     HomeScreen(),
     HistoryScreen(embedded: true),
     StatsScreen(),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _checkForActiveSession();
+  }
+
+  Future<void> _checkForActiveSession() async {
+    if (_checkedActiveSession) return;
+    _checkedActiveSession = true;
+
+    // Wait for widget to be mounted
+    await Future.delayed(const Duration(milliseconds: 100));
+    if (!mounted) return;
+
+    final activityNotifier = ref.read(activityProvider.notifier);
+    final restored = await activityNotifier.restoreSession();
+
+    if (restored && mounted) {
+      final activityState = ref.read(activityProvider);
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (context) => RecordingScreen(activityType: activityState.activityType),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -15,7 +15,7 @@ class RecordingScreen extends ConsumerStatefulWidget {
   ConsumerState<RecordingScreen> createState() => _RecordingScreenState();
 }
 
-class _RecordingScreenState extends ConsumerState<RecordingScreen> {
+class _RecordingScreenState extends ConsumerState<RecordingScreen> with WidgetsBindingObserver {
   MapboxMap? _mapboxMap;
   PolylineAnnotationManager? _polylineManager;
   PointAnnotationManager? _pointManager;
@@ -26,7 +26,28 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _checkNightMode();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final activityNotifier = ref.read(activityProvider.notifier);
+
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      // App going to background - save state
+      activityNotifier.saveSessionState();
+    } else if (state == AppLifecycleState.resumed) {
+      // App coming back - the state should be preserved in memory
+      // But if Android killed the app, the state would need to be restored
+      // This is handled by checking for active session on app start
+    }
   }
 
   void _checkNightMode() {

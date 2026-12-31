@@ -20,22 +20,50 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   List<ActivityRecord> _activities = [];
   Map<String, List<TrackPoint>> _trackPointsCache = {};
   bool _loading = true;
+  bool _loadingMore = false;
   bool _syncing = false;
+  bool _hasMore = true;
+  int _totalCount = 0;
+  static const int _pageSize = 20;
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
     _loadActivities();
+    _scrollController.addListener(_onScroll);
+  }
+
+  Future<void> _refreshActivities() async {
+    setState(() {
+      _loading = true;
+      _activities = [];
+      _trackPointsCache = {};
+    });
+    await _loadActivities();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
+      _loadMoreActivities();
+    }
   }
 
   Future<void> _loadActivities() async {
     final db = ref.read(databaseServiceProvider);
-    final activities = await db.getActivities();
+    _totalCount = await db.getActivitiesCount();
+    final activities = await db.getActivitiesPaginated(limit: _pageSize, offset: 0);
 
-    // Load track points for thumbnails
+    // Load simplified track points for thumbnails
     final cache = <String, List<TrackPoint>>{};
     for (final activity in activities) {
-      final points = await db.getTrackPoints(activity.id);
+      final points = await db.getTrackPointsSimplified(activity.id, maxPoints: 30);
       cache[activity.id] = points;
     }
 
@@ -43,6 +71,31 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       _activities = activities;
       _trackPointsCache = cache;
       _loading = false;
+      _hasMore = activities.length < _totalCount;
+    });
+  }
+
+  Future<void> _loadMoreActivities() async {
+    if (_loadingMore || !_hasMore) return;
+
+    setState(() => _loadingMore = true);
+
+    final db = ref.read(databaseServiceProvider);
+    final newActivities = await db.getActivitiesPaginated(
+      limit: _pageSize,
+      offset: _activities.length,
+    );
+
+    // Load simplified track points for new activities
+    for (final activity in newActivities) {
+      final points = await db.getTrackPointsSimplified(activity.id, maxPoints: 30);
+      _trackPointsCache[activity.id] = points;
+    }
+
+    setState(() {
+      _activities.addAll(newActivities);
+      _loadingMore = false;
+      _hasMore = _activities.length < _totalCount;
     });
   }
 
@@ -67,6 +120,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Listen for refresh trigger from settings
+    ref.listen<int>(historyRefreshProvider, (previous, next) {
+      if (previous != next) {
+        _refreshActivities();
+      }
+    });
+
     if (widget.embedded) {
       return Scaffold(
         backgroundColor: const Color(0xFF1C1C1A),
@@ -192,9 +252,18 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     }
 
     return ListView.builder(
+      controller: _scrollController,
       padding: const EdgeInsets.all(16),
-      itemCount: grouped.length,
+      itemCount: grouped.length + (_loadingMore ? 1 : 0),
       itemBuilder: (context, index) {
+        if (index >= grouped.length) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: CircularProgressIndicator(color: Color(0xFFD4A84B)),
+            ),
+          );
+        }
         final key = grouped.keys.elementAt(index);
         final activities = grouped[key]!;
         final date = DateTime.parse('$key-01');
