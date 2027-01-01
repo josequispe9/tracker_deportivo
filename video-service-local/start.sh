@@ -5,9 +5,19 @@
 echo "=== Tracker Deportivo - 3D Video Service Local ==="
 echo ""
 
-# Check MAPBOX_TOKEN
+# Check MAPBOX_TOKEN - read from secrets.dart if not set
 if [ -z "$MAPBOX_TOKEN" ]; then
-    echo "Error: MAPBOX_TOKEN not set"
+    SECRETS_FILE="../lib/core/constants/secrets.dart"
+    if [ -f "$SECRETS_FILE" ]; then
+        MAPBOX_TOKEN=$(grep "mapboxPublicToken" "$SECRETS_FILE" | grep -o "pk\.[^'\"]*")
+        if [ -n "$MAPBOX_TOKEN" ]; then
+            echo "Using token from secrets.dart"
+        fi
+    fi
+fi
+
+if [ -z "$MAPBOX_TOKEN" ]; then
+    echo "Error: MAPBOX_TOKEN not set and not found in secrets.dart"
     echo "Run: export MAPBOX_TOKEN=your_token"
     exit 1
 fi

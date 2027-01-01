@@ -273,6 +273,41 @@ class SyncService {
     }
   }
 
+  Future<bool> updateActivity({
+    required String activityId,
+    String? title,
+    String? description,
+    int? perceivedEffort,
+    bool? includeInStats,
+  }) async {
+    try {
+      final updates = <String, dynamic>{};
+
+      if (title != null) updates['title'] = title;
+      if (description != null) updates['description'] = description;
+      if (perceivedEffort != null) updates['perceived_effort'] = perceivedEffort;
+      if (includeInStats != null) updates['include_in_stats'] = includeInStats;
+
+      if (updates.isNotEmpty) {
+        // Update local
+        await _database.updateActivity(
+          activityId: activityId,
+          title: title,
+          description: description,
+          perceivedEffort: perceivedEffort,
+          includeInStats: includeInStats,
+        );
+
+        // Update cloud
+        await _supabase.from('activities').update(updates).eq('id', activityId);
+      }
+
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   Future<bool> deleteActivity(String activityId) async {
     try {
       // Delete splits first (foreign key)

@@ -8,6 +8,7 @@ import 'package:tracker_deportivo/data/services/database_service.dart';
 import 'package:tracker_deportivo/data/services/location_service.dart';
 import 'package:tracker_deportivo/features/activity/presentation/providers/activity_provider.dart';
 import 'package:tracker_deportivo/features/activity/presentation/screens/share_summary_screen.dart';
+import 'package:tracker_deportivo/features/history/presentation/screens/edit_activity_screen.dart';
 
 class ActivityDetailScreen extends ConsumerStatefulWidget {
   final ActivityRecord activity;
@@ -30,11 +31,28 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
   MapboxMap? _mapboxMap;
   bool _is3DEnabled = true;
   PolylineAnnotationManager? _highlightManager;
+  late ActivityRecord _activity;
 
   @override
   void initState() {
     super.initState();
+    _activity = widget.activity;
     _loadData();
+  }
+
+  Future<void> _openEditScreen() async {
+    final result = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => EditActivityScreen(activity: _activity),
+      ),
+    );
+    if (result == true) {
+      // Reload activity data
+      final db = ref.read(databaseServiceProvider);
+      final activities = await db.getActivities();
+      final updated = activities.firstWhere((a) => a.id == _activity.id, orElse: () => _activity);
+      setState(() => _activity = updated);
+    }
   }
 
   Future<void> _loadData() async {
@@ -66,24 +84,79 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
   List<SplitRecord> _calculateSplitsFromPoints(List<TrackPoint> points) {
     if (points.length < 2) return [];
 
-    final splits = <SplitRecord>[];
-    double totalDistance = 0;
-    int currentKm = 1;
-    DateTime? kmStartTime = points.first.timestamp;
-
+    // Build cumulative distance array
+    final distances = <double>[0];
+    double totalDist = 0;
     for (int i = 1; i < points.length; i++) {
-      final dist = _haversineDistance(points[i - 1], points[i]);
-      totalDistance += dist;
+      totalDist += _haversineDistance(points[i - 1], points[i]);
+      distances.add(totalDist);
+    }
 
-      while (totalDistance >= currentKm * 1000) {
-        final kmEndTime = points[i].timestamp;
-        if (kmStartTime != null) {
-          final splitSeconds = kmEndTime.difference(kmStartTime).inSeconds;
-          splits.add(SplitRecord(kmNumber: currentKm, timeSeconds: splitSeconds));
+    final totalKms = (totalDist / 1000).floor();
+    if (totalKms == 0) return [];
+
+    // Calculate average pace as fallback
+    final totalTime = points.last.timestamp.difference(points.first.timestamp).inSeconds;
+    final avgPacePerKm = totalTime / (totalDist / 1000);
+
+    final splits = <SplitRecord>[];
+
+    for (int km = 1; km <= totalKms; km++) {
+      final kmStart = (km - 1) * 1000.0;
+      final kmEnd = km * 1000.0;
+
+      // Find indices that bracket kmStart and kmEnd
+      int startIdx = 0, endIdx = distances.length - 1;
+      for (int i = 0; i < distances.length - 1; i++) {
+        if (distances[i] <= kmStart && distances[i + 1] > kmStart) startIdx = i;
+        if (distances[i] < kmEnd && distances[i + 1] >= kmEnd) {
+          endIdx = i + 1;
+          break;
         }
-        kmStartTime = kmEndTime;
-        currentKm++;
       }
+
+      // Interpolate timestamps at km boundaries
+      DateTime kmStartTime, kmEndTime;
+
+      // Start time
+      if (startIdx + 1 < points.length) {
+        final d0 = distances[startIdx];
+        final d1 = distances[startIdx + 1];
+        if (d1 > d0) {
+          final ratio = (kmStart - d0) / (d1 - d0);
+          final ms = points[startIdx + 1].timestamp.difference(points[startIdx].timestamp).inMilliseconds;
+          kmStartTime = points[startIdx].timestamp.add(Duration(milliseconds: (ms * ratio).round()));
+        } else {
+          kmStartTime = points[startIdx].timestamp;
+        }
+      } else {
+        kmStartTime = points[startIdx].timestamp;
+      }
+
+      // End time
+      if (endIdx > 0 && endIdx < points.length) {
+        final d0 = distances[endIdx - 1];
+        final d1 = distances[endIdx];
+        if (d1 > d0) {
+          final ratio = (kmEnd - d0) / (d1 - d0);
+          final ms = points[endIdx].timestamp.difference(points[endIdx - 1].timestamp).inMilliseconds;
+          kmEndTime = points[endIdx - 1].timestamp.add(Duration(milliseconds: (ms * ratio).round()));
+        } else {
+          kmEndTime = points[endIdx].timestamp;
+        }
+      } else {
+        kmEndTime = points[endIdx].timestamp;
+      }
+
+      var splitSeconds = kmEndTime.difference(kmStartTime).inSeconds;
+
+      // Only use fallback for clearly invalid data
+      // 2:00/km = 30 km/h sprint, 30:00/km = 2 km/h slow hiking
+      if (splitSeconds < 120 || splitSeconds > 1800) {
+        splitSeconds = avgPacePerKm.round().clamp(120, 1800);
+      }
+
+      splits.add(SplitRecord(kmNumber: km, timeSeconds: splitSeconds));
     }
 
     return splits;
@@ -92,20 +165,47 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
   Map<int, (int, int)> _calculateSplitIndices(List<TrackPoint> points) {
     if (points.length < 2) return {};
 
-    final indices = <int, (int, int)>{};
-    double totalDistance = 0;
-    int currentKm = 1;
-    int kmStartIndex = 0;
-
+    // Build cumulative distance array
+    final distances = <double>[0];
+    double totalDist = 0;
     for (int i = 1; i < points.length; i++) {
-      final dist = _haversineDistance(points[i - 1], points[i]);
-      totalDistance += dist;
+      totalDist += _haversineDistance(points[i - 1], points[i]);
+      distances.add(totalDist);
+    }
 
-      while (totalDistance >= currentKm * 1000) {
-        indices[currentKm] = (kmStartIndex, i);
-        kmStartIndex = i;
-        currentKm++;
+    final totalKms = (totalDist / 1000).floor();
+    if (totalKms == 0) return {};
+
+    final indices = <int, (int, int)>{};
+
+    for (int km = 1; km <= totalKms; km++) {
+      final kmStart = (km - 1) * 1000.0;
+      final kmEnd = km * 1000.0;
+
+      // Find first index where distance >= kmStart
+      int startIdx = 0;
+      for (int i = 0; i < distances.length; i++) {
+        if (distances[i] >= kmStart) {
+          startIdx = i;
+          break;
+        }
       }
+
+      // Find first index where distance >= kmEnd
+      int endIdx = distances.length - 1;
+      for (int i = startIdx; i < distances.length; i++) {
+        if (distances[i] >= kmEnd) {
+          endIdx = i;
+          break;
+        }
+      }
+
+      // Ensure we have at least some range
+      if (endIdx <= startIdx) {
+        endIdx = (startIdx + 1).clamp(0, points.length - 1);
+      }
+
+      indices[km] = (startIdx, endIdx);
     }
 
     return indices;
@@ -120,6 +220,19 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
     final a = sin(dLat / 2) * sin(dLat / 2) +
         cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2);
     return r * 2 * atan2(sqrt(a), sqrt(1 - a));
+  }
+
+  double _getDistanceAtIndex(int index) {
+    if (_trackPoints.length < 2 || index <= 0) return 0;
+
+    double distance = 0;
+    final endIdx = index.clamp(0, _trackPoints.length - 1);
+
+    for (int i = 1; i <= endIdx; i++) {
+      distance += _haversineDistance(_trackPoints[i - 1], _trackPoints[i]);
+    }
+
+    return distance / 1000; // Return in km
   }
 
   Future<void> _selectSplit(int? km) async {
@@ -489,7 +602,7 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activity = widget.activity;
+    final activity = _activity;
 
     return Scaffold(
       backgroundColor: const Color(0xFF131311),
@@ -522,6 +635,15 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(color: _is3DEnabled ? const Color(0xFFD4A84B) : const Color(0xFF2A2A26), borderRadius: BorderRadius.circular(6)),
                       child: Text('3D', style: TextStyle(color: _is3DEnabled ? const Color(0xFF131311) : const Color(0xFFD4A84B), fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: _openEditScreen,
+                    child: Container(
+                      width: 44, height: 44,
+                      decoration: BoxDecoration(color: const Color(0xFF2A2A26), border: Border.all(color: const Color(0xFF3D3D36)), borderRadius: BorderRadius.circular(6)),
+                      child: const Icon(Icons.edit, color: Color(0xFFD4A84B), size: 20),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1141,12 +1263,12 @@ class _ActivityDetailScreenState extends ConsumerState<ActivityDetailScreen> {
                     maxElev: maxElev,
                     minPace: minPace,
                     maxPace: maxPace,
-                    highlightStart: _selectedEffort?.startIndex ??
-                      (_selectedSplitKm != null && _splitIndices.containsKey(_selectedSplitKm)
-                        ? _splitIndices[_selectedSplitKm]!.$1 : null),
-                    highlightEnd: _selectedEffort?.endIndex ??
-                      (_selectedSplitKm != null && _splitIndices.containsKey(_selectedSplitKm)
-                        ? _splitIndices[_selectedSplitKm]!.$2 : null),
+                    highlightStartKm: _selectedSplitKm != null
+                        ? (_selectedSplitKm! - 1).toDouble()
+                        : (_selectedEffort != null ? _getDistanceAtIndex(_selectedEffort!.startIndex) : null),
+                    highlightEndKm: _selectedSplitKm != null
+                        ? _selectedSplitKm!.toDouble()
+                        : (_selectedEffort != null ? _getDistanceAtIndex(_selectedEffort!.endIndex) : null),
                   ),
                 ),
               ),
@@ -1191,8 +1313,8 @@ class ElevationPacePainter extends CustomPainter {
   final double maxElev;
   final double minPace;
   final double maxPace;
-  final int? highlightStart;
-  final int? highlightEnd;
+  final double? highlightStartKm;
+  final double? highlightEndKm;
 
   static const elevationColor = Color(0xFF6B6B65);
   static const paceColor = Color(0xFFD4A84B);
@@ -1207,8 +1329,8 @@ class ElevationPacePainter extends CustomPainter {
     this.maxElev = 100,
     this.minPace = 300,
     this.maxPace = 600,
-    this.highlightStart,
-    this.highlightEnd,
+    this.highlightStartKm,
+    this.highlightEndKm,
   });
 
   @override
@@ -1285,10 +1407,10 @@ class ElevationPacePainter extends CustomPainter {
     final elevRange = (maxElev - minElev).clamp(1.0, double.infinity);
     final paceRange = (maxPace - minPace).clamp(30.0, double.infinity);
 
-    // Draw highlight FIRST (behind everything)
-    if (highlightStart != null && highlightEnd != null && points.isNotEmpty) {
-      final startX = (highlightStart! / (points.length - 1)) * chartWidth;
-      final endX = (highlightEnd! / (points.length - 1)) * chartWidth;
+    // Draw highlight FIRST (behind everything) - using km for consistent width
+    if (highlightStartKm != null && highlightEndKm != null && totalDistanceKm > 0) {
+      final startX = (highlightStartKm! / totalDistanceKm) * chartWidth;
+      final endX = (highlightEndKm! / totalDistanceKm) * chartWidth;
 
       const subtleHighlight = Color(0xFF3A4A32);
       canvas.drawRect(
@@ -1414,8 +1536,8 @@ class ElevationPacePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant ElevationPacePainter oldDelegate) {
-    return oldDelegate.highlightStart != highlightStart ||
-           oldDelegate.highlightEnd != highlightEnd ||
+    return oldDelegate.highlightStartKm != highlightStartKm ||
+           oldDelegate.highlightEndKm != highlightEndKm ||
            oldDelegate.minPace != minPace ||
            oldDelegate.maxPace != maxPace;
   }

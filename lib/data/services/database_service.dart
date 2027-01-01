@@ -748,6 +748,31 @@ class DatabaseService {
     );
   }
 
+  Future<void> updateActivity({
+    required String activityId,
+    String? title,
+    String? description,
+    int? perceivedEffort,
+    bool? includeInStats,
+  }) async {
+    final db = await database;
+    final updates = <String, dynamic>{};
+
+    if (title != null) updates['title'] = title;
+    if (description != null) updates['description'] = description;
+    if (perceivedEffort != null) updates['perceived_effort'] = perceivedEffort;
+    if (includeInStats != null) updates['include_in_stats'] = includeInStats ? 1 : 0;
+
+    if (updates.isNotEmpty) {
+      await db.update(
+        'activities',
+        updates,
+        where: 'id = ?',
+        whereArgs: [activityId],
+      );
+    }
+  }
+
   Future<Map<int, List<PersonalRecord>>> getPersonalRecords() async {
     final db = await database;
     final result = <int, List<PersonalRecord>>{};

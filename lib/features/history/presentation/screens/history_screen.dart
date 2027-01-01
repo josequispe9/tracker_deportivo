@@ -324,14 +324,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       key: Key(activity.id),
       direction: DismissDirection.endToStart,
       background: Container(
-        margin: const EdgeInsets.only(bottom: 8),
+        margin: const EdgeInsets.only(bottom: 12),
         decoration: BoxDecoration(
           color: const Color(0xFFC9463D),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(12),
         ),
         alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        child: const Icon(Icons.delete, color: Colors.white),
+        padding: const EdgeInsets.only(right: 24),
+        child: const Icon(Icons.delete, color: Colors.white, size: 28),
       ),
       confirmDismiss: (direction) => _confirmDelete(activity),
       onDismissed: (direction) => _deleteActivity(activity),
@@ -340,117 +340,178 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           MaterialPageRoute(builder: (context) => ActivityDetailScreen(activity: activity)),
         ),
         child: Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.all(16),
+          margin: const EdgeInsets.only(bottom: 12),
           decoration: BoxDecoration(
             color: const Color(0xFF1C1C1A),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: const Color(0xFF3D3D36)),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Stack(
-                children: [
-                  Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF2A2A26),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFF3D3D36)),
-                    ),
-                    child: trackPoints.length > 1
-                        ? ClipRRect(
-                            borderRadius: BorderRadius.circular(5),
-                            child: CustomPaint(
-                              size: const Size(56, 56),
-                              painter: _TrackThumbnailPainter(trackPoints, color),
-                            ),
-                          )
-                        : Icon(_getActivityIcon(activity.type), color: color, size: 24),
-                  ),
-                  if (activity.perceivedEffort != null)
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: _getEffortColor(activity.perceivedEffort!),
-                          borderRadius: const BorderRadius.only(
-                            topLeft: Radius.circular(4),
-                            bottomRight: Radius.circular(5),
-                          ),
-                        ),
-                        child: Text(
-                          '${activity.perceivedEffort}',
-                          style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.white),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
+              // Top row: Thumbnail + Title/Description
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    // Larger thumbnail
+                    Stack(
                       children: [
-                        Expanded(
-                          child: Text(
+                        Container(
+                          width: 80,
+                          height: 80,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2A2A26),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFF3D3D36)),
+                          ),
+                          child: trackPoints.length > 1
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(7),
+                                  child: CustomPaint(
+                                    size: const Size(80, 80),
+                                    painter: _TrackThumbnailPainter(trackPoints, color),
+                                  ),
+                                )
+                              : Icon(_getActivityIcon(activity.type), color: color, size: 32),
+                        ),
+                        if (activity.perceivedEffort != null)
+                          Positioned(
+                            right: 0,
+                            bottom: 0,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _getEffortColor(activity.perceivedEffort!),
+                                borderRadius: const BorderRadius.only(
+                                  topLeft: Radius.circular(6),
+                                  bottomRight: Radius.circular(7),
+                                ),
+                              ),
+                              child: Text(
+                                '${activity.perceivedEffort}',
+                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(width: 12),
+                    // Title and description
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Date and favorite
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                _formatDateFull(activity.startTime),
+                                style: const TextStyle(color: Color(0xFF6B6B65), fontSize: 11, fontFamily: 'monospace'),
+                              ),
+                              GestureDetector(
+                                onTap: () => _toggleFavorite(activity),
+                                child: Icon(
+                                  activity.isFavorite ? Icons.star : Icons.star_border,
+                                  color: activity.isFavorite ? const Color(0xFFD4A84B) : const Color(0xFF4A4A44),
+                                  size: 20,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          // Title
+                          Text(
                             activity.title ?? activity.type.toUpperCase(),
-                            style: const TextStyle(color: Color(0xFFE8E4DB), fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 1),
+                            style: const TextStyle(
+                              color: Color(0xFFE8E4DB),
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.5,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(_formatDate(activity.startTime), style: const TextStyle(color: Color(0xFF6B6B65), fontSize: 10, fontFamily: 'monospace')),
-                      ],
-                    ),
-                    if (activity.description != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        activity.description!,
-                        style: const TextStyle(color: Color(0xFF6B6B65), fontSize: 11),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                          const SizedBox(height: 6),
+                          // Description (40+ chars visible)
+                          Text(
+                            activity.description ?? 'Sin descripción',
+                            style: TextStyle(
+                              color: activity.description != null
+                                  ? const Color(0xFF8B8B85)
+                                  : const Color(0xFF4A4A44),
+                              fontSize: 12,
+                              height: 1.3,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                    ],
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        _buildMiniStat('DIST', '${activity.formattedDistance} km'),
-                        const SizedBox(width: 16),
-                        _buildMiniStat('TIME', activity.formattedDuration),
-                        const SizedBox(width: 16),
-                        _buildMiniStat('PACE', '${activity.formattedPace} /km'),
-                      ],
                     ),
                   ],
                 ),
               ),
-              Column(
-                children: [
-                  GestureDetector(
-                    onTap: () => _toggleFavorite(activity),
-                    child: Icon(
-                      activity.isFavorite ? Icons.star : Icons.star_border,
-                      color: activity.isFavorite ? const Color(0xFFD4A84B) : const Color(0xFF6B6B65),
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Icon(Icons.chevron_right, color: Color(0xFF6B6B65), size: 20),
-                ],
+              // Divider
+              Container(
+                height: 1,
+                color: const Color(0xFF2A2A26),
+              ),
+              // Stats row at bottom
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    _buildStatChip(Icons.straighten, '${activity.formattedDistance} km'),
+                    const SizedBox(width: 12),
+                    _buildStatChip(Icons.timer_outlined, activity.formattedDuration),
+                    const SizedBox(width: 12),
+                    _buildStatChip(Icons.speed, '${activity.formattedPace}/km'),
+                    const Spacer(),
+                    const Icon(Icons.chevron_right, color: Color(0xFF4A4A44), size: 22),
+                  ],
+                ),
               ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Widget _buildStatChip(IconData icon, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2A2A26),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: const Color(0xFF6B6B65), size: 14),
+          const SizedBox(width: 4),
+          Text(
+            value,
+            style: const TextStyle(
+              color: Color(0xFFD4A84B),
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              fontFamily: 'monospace',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatDateFull(DateTime date) {
+    final months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    final hour = date.hour.toString().padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
+    return '${date.day} ${months[date.month - 1]} ${date.year} · $hour:$minute';
   }
 
   Future<void> _toggleFavorite(ActivityRecord activity) async {
